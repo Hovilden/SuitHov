@@ -152,9 +152,10 @@
 
 ## Pruebas y QA
 
-- **Rust**: 47 pruebas de unidad (catálogo, GitHub con JSON simulado, registro y
+- **Rust**: 48 pruebas de unidad (catálogo, GitHub con JSON simulado, registro y
   fusión, versiones, SHA-256, ZIP malicioso, guard de borrado, QR, script de
-  actualización, traducciones, colisiones de tildes, firma de paquetes…).
+  actualización, traducciones, colisiones de tildes, firma de paquetes,
+  notificaciones localizadas…).
 - **Frontend**: 28 pruebas Vitest (lógica de filtros/orden/versiones, URLs de
   Markdown, paridad de claves i18n, AppCard, Toggle, Segmented, ConfirmDialog).
 - **App real vía CDP**: se arranca la build de depuración con

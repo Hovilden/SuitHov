@@ -144,7 +144,7 @@ npm install
 npm run build                 # tsc + Vite -> dist/
 npm test                      # 28 pruebas de frontend (Vitest)
 cd src-tauri
-cargo test                    # 47+ pruebas de Rust
+cargo test                    # 48 pruebas de Rust
 cargo clippy --all-targets -- -D warnings
 cargo build --release         # ejecutable + recursos
 cd ..

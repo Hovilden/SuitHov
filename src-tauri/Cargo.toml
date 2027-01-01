@@ -1,0 +1,57 @@
+[package]
+name = "suithov"
+version = "0.1.0"
+description = "SuitHov - Lanzador de aplicaciones de Hovilden"
+authors = ["Hovilden"]
+edition = "2021"
+license = "MIT"
+rust-version = "1.80"
+
+[lib]
+name = "suithov_lib"
+crate-type = ["rlib"]
+
+[[bin]]
+name = "suithov"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png", "image-ico"] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-window-state = "2"
+tauri-plugin-notification = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "blocking", "rustls-tls", "gzip"] }
+sha2 = "0.10"
+hex = "0.4"
+semver = "1"
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+base64 = "0.22"
+regex = "1"
+open = "5"
+url = "2"
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.55"
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_System_ProcessStatus",
+  "Win32_System_Threading",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+opt-level = "s"
+strip = true
+panic = "unwind"

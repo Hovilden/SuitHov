@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#221e2b"/>
+      <stop offset="0.55" stop-color="#111016"/>
+      <stop offset="1" stop-color="#09090d"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.74" cy="0.86" r="0.72">
+      <stop offset="0" stop-color="#d92b36" stop-opacity="0.92"/>
+      <stop offset="0.42" stop-color="#8f1418" stop-opacity="0.5"/>
+      <stop offset="1" stop-color="#8f1418" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow2" cx="0.16" cy="0.1" r="0.62">
+      <stop offset="0" stop-color="#ff8d6b" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#ff8d6b" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="arrow" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#ff4d5c"/>
+      <stop offset="0.55" stop-color="#ff6d5f"/>
+      <stop offset="1" stop-color="#ffc08a"/>
+    </linearGradient>
+    <linearGradient id="letter" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#e8e4ec"/>
+    </linearGradient>
+    <clipPath id="clip">
+      <rect x="56" y="56" width="912" height="912" rx="224"/>
+    </clipPath>
+    <filter id="soft" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="36"/>
+    </filter>
+  </defs>
+  <rect x="56" y="56" width="912" height="912" rx="224" fill="url(#bg)"/>
+  <g clip-path="url(#clip)">
+    <rect x="56" y="56" width="912" height="912" fill="url(#glow2)"/>
+    <rect x="56" y="56" width="912" height="912" fill="url(#glow)"/>
+    <path d="M90 830 C 300 790 500 640 660 410 C 736 300 820 220 940 180" fill="none" stroke="#ff7b72" stroke-opacity="0.16" stroke-width="3" stroke-dasharray="4 18" stroke-linecap="round"/>
+    <path d="M160 920 C 400 880 620 730 780 500 C 850 400 900 330 990 280" fill="none" stroke="#ffffff" stroke-opacity="0.07" stroke-width="2" stroke-dasharray="2 16" stroke-linecap="round"/>
+    <circle cx="720" cy="730" r="160" fill="#e0323c" opacity="0.36" filter="url(#soft)"/>
+    <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <!-- S principal -->
+      <path d="M654 352 C 632 270 548 238 462 252 C 372 266 322 334 358 398 C 388 454 476 456 548 476 C 642 502 684 566 666 638 C 642 734 526 784 424 760 C 354 744 306 704 284 652" stroke="#000000" stroke-opacity="0.35" stroke-width="114" transform="translate(6 12)"/>
+      <path d="M654 352 C 632 270 548 238 462 252 C 372 266 322 334 358 398 C 388 454 476 456 548 476 C 642 502 684 566 666 638 C 642 734 526 784 424 760 C 354 744 306 704 284 652" stroke="url(#letter)" stroke-width="104"/>
+      <!-- Flecha de lanzamiento -->
+      <path d="M694 400 L 786 308" stroke="#000000" stroke-opacity="0.3" stroke-width="72" transform="translate(5 10)"/>
+      <path d="M694 400 L 786 308" stroke="url(#arrow)" stroke-width="62"/>
+      <path d="M718 308 L 786 308 L 786 376" stroke="url(#arrow)" stroke-width="62"/>
+    </g>
+    <circle cx="852" cy="242" r="18" fill="#ffd2a6"/>
+    <circle cx="852" cy="242" r="42" fill="#ffb27d" opacity="0.25" filter="url(#soft)"/>
+  </g>
+  <rect x="57.5" y="57.5" width="909" height="909" rx="222.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="3"/>
+</svg>

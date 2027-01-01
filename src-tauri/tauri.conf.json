@@ -1,0 +1,88 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "SuitHov",
+  "version": "0.1.0",
+  "identifier": "com.hovilden.suithov",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build",
+    "devUrl": "http://localhost:1420",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [
+      {
+        "label": "main",
+        "title": "SuitHov",
+        "create": false,
+        "width": 1320,
+        "height": 850,
+        "minWidth": 1000,
+        "minHeight": 660,
+        "resizable": true,
+        "center": true,
+        "visible": false,
+        "decorations": false,
+        "shadow": true,
+        "backgroundColor": [14, 14, 18, 255],
+        "dragDropEnabled": false
+      }
+    ],
+    "security": {
+      "csp": {
+        "default-src": "'self'",
+        "script-src": "'self'",
+        "style-src": ["'self'", "'unsafe-inline'"],
+        "font-src": ["'self'", "data:"],
+        "img-src": ["'self'", "data:", "blob:", "https:"],
+        "connect-src": ["'self'", "ipc:", "http://ipc.localhost", "https://ipc.localhost"],
+        "object-src": "'none'",
+        "base-uri": "'self'",
+        "form-action": "'none'",
+        "frame-ancestors": "'none'",
+        "worker-src": ["'self'", "blob:"]
+      },
+      "devCsp": {
+        "default-src": "'self'",
+        "script-src": ["'self'", "'unsafe-inline'", "http://localhost:1420", "http://127.0.0.1:1420"],
+        "style-src": ["'self'", "'unsafe-inline'", "http://localhost:1420"],
+        "font-src": ["'self'", "data:", "http://localhost:1420"],
+        "img-src": ["'self'", "data:", "blob:", "https:", "http://localhost:1420"],
+        "connect-src": ["'self'", "ipc:", "http://ipc.localhost", "https://ipc.localhost", "ws://localhost:1420", "http://localhost:1420"],
+        "object-src": "'none'",
+        "base-uri": "'self'",
+        "worker-src": ["'self'", "blob:"]
+      },
+      "headers": {
+        "X-Content-Type-Options": "nosniff"
+      }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "Hovilden",
+    "copyright": "Copyright © 2026-2027 Hovilden",
+    "category": "Utility",
+    "shortDescription": "Lanzador de aplicaciones de Hovilden",
+    "longDescription": "SuitHov reúne las aplicaciones públicas de Hovilden: descubre qué hace cada proyecto, instálalo o actualízalo sin conservar instaladores, descarga APK por QR y lee su documentación con traducción offline.",
+    "licenseFile": "../LICENSE",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico",
+      "icons/icon.png"
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "compression": "lzma",
+        "installerIcon": "icons/icon.ico",
+        "languages": ["Spanish", "English"],
+        "displayLanguageSelector": false
+      }
+    }
+  }
+}

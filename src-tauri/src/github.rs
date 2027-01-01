@@ -697,6 +697,10 @@ pub fn fetch_catalog(
         if !release_results.contains_key(&repo.full_name) {
             let result = match fetch_releases_for(&client, cache, &repo.full_name) {
                 Ok(list) => Ok(list),
+                // Si la cuota pública se agota a mitad de la sincronización se
+                // conserva el catálogo anterior completo y se avisa del límite,
+                // en lugar de refrescar unas apps y otras no a medias.
+                Err(err) if err.rate_limited => return Err(err),
                 Err(err) if err.message == "No encontrado" => Ok(Vec::new()),
                 Err(err) => Err(err.message),
             };

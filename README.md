@@ -9,6 +9,7 @@
 <p align="center">
   <a href="https://github.com/Hovilden/SuitHov/releases/latest">Descargar para Windows</a> ·
   <a href="docs/ARQUITECTURA.md">Arquitectura</a> ·
+  <a href="docs/ACTUALIZACIONES.md">Actualizaciones</a> ·
   <a href="docs/TRADUCCIONES.md">Traducciones offline</a> ·
   <a href="docs/DESIGN.md">Diseño</a>
 </p>
@@ -26,18 +27,21 @@ Está construido con **Rust + Tauri 2 + React + TypeScript**, sin cuentas, sin t
 | **Catálogo público y automático** | Descubre los repositorios públicos de `Hovilden` y sus releases usando la API pública de GitHub **sin autenticación ni tokens**. Una semilla incluida y una caché persistente con ETag permiten abrir al instante y sin conexión; los refrescos normales no gastan cuota si nada cambió. Si publicas un repositorio público nuevo, aparece solo en la siguiente comprobación. |
 | **Clasificación real por plataforma** | Cada activo de release se clasifica por plataforma y tipo: Windows (NSIS `.exe`, `.msi`, `.msix`, portable `.zip`), Android (`.apk`), Linux (`.AppImage`, `.deb`, `.rpm`, `.flatpak`, `.tar.gz`), macOS (`.dmg`, `.pkg`) y código fuente. Las tarjetas y la ficha muestran etiquetas de Windows, Android, Linux, macOS o «Próximamente». |
 | **Repos `-Releases`** | Si un proyecto tiene un repositorio hermano terminado en `-Releases` (como `Crimson.Hov-Releases`), SuitHov lo fusiona con la app principal en lugar de duplicarla y usa sus instaladores y su README. |
-| **Tarjetas que se expanden** | Al pasar el cursor (o enfocar con el teclado) cada tarjeta se eleva y despliega su descripción y el acceso a la ficha completa. En pantallas táctiles la descripción queda visible. |
+| **Nuevo en Hovilden** | Cuando aparece un repositorio público nuevo en `Hovilden`, Inicio muestra una sola vez un héroe «Nuevo en Hovilden» con ese proyecto (instalar, ver ficha o APK por QR). Al cerrarlo o abrirlo se marca como visto y no vuelve a aparecer; los repositorios que ya existían no se anuncian. |
+| **Tarjetas con panel flotante** | Al pasar el cursor (o enfocar con el teclado) la tarjeta se eleva y abre su descripción en un panel flotante superpuesto, sin expandir la tarjeta ni mover al resto de la rejilla. |
 | **Ficha completa** | Héroe con icono, etiquetas, versión, estado de instalación y acciones contextuales; README original de GitHub renderizado con tablas, código resaltado, imágenes y HTML saneado; descargas agrupadas por plataforma; ficha técnica; historial de versiones con notas desplegables. |
 | **Traducción 100 % offline** | El README se muestra primero en su versión **original**. Con un clic se traduce en tu equipo a español, inglés o chino mediante un motor de glosario por frases y palabras que protege código, URLs, imágenes y etiquetas HTML. No se envía texto a Internet. Puedes añadir más idiomas soltando un JSON en la carpeta de paquetes (ver [`docs/TRADUCCIONES.md`](docs/TRADUCCIONES.md)). |
-| **QR Android local** | Cualquier APK (o paquete de otra plataforma) puede compartirse con un código QR SVG generado por el propio programa, sin servicios externos. Al escanearlo, el navegador del teléfono descarga el archivo directamente desde GitHub Releases. |
+| **QR Android local** | Cualquier APK (o paquete de otra plataforma) puede compartirse con un código QR SVG generado por el propio programa, sin servicios externos. Para APK, el QR abre una página de descarga de SuitHov (`hovilden.github.io/SuitHov/qr.html`) con el nombre, versión y tamaño del archivo, un botón grande «Descargar APK» que abre la descarga en una pestaña nueva, enlace directo y ayuda si el navegador móvil se atasca con la redirección de GitHub. La animación de generación se dibuja dentro del propio QR usando sus módulos reales: se ensamblan, los recorre un haz de escaneo y estallan fundiéndose con el código final; se salta con un clic y se omite con «Reducir movimiento». |
 | **Instalación limpia** | Descarga el activo a `%TEMP%\SuitHov\staging`, verifica su **SHA-256** (digest de GitHub o `SHA256SUMS.txt`), ejecuta el instalador en silencio (`/S` en NSIS; `msiexec /qn` para MSI) y **borra el instalador siempre**: al terminar, al fallar, al cancelar y al arrancar de nuevo. Progreso, velocidad y cancelación en vivo. |
 | **Apps portables** | Los ZIP portables se extraen de forma segura (sin Zip Slip, con límites de tamaño) en `%LOCALAPPDATA%\com.hovilden.suithov\portable`, se detecta su ejecutable principal y se crea un acceso directo en el menú Inicio. Se pueden desinstalar desde la propia app. |
-| **Instaladas y actualizaciones** | Detecta automáticamente las apps de Hovilden instaladas en Windows leyendo el Registro (AccessH, AudioH, Crimson.Hov, MoHov, DeskPH…) y suma las instaladas por SuitHov. Compara versiones con las releases públicas, avisa en «Novedades» y con notificaciones de Windows, y permite actualizar en un clic. |
+| **Instaladas y actualizaciones** | Detecta automáticamente las apps de Hovilden instaladas en Windows leyendo el Registro (AccessH, AudioH, Crimson.Hov, MoHov, DeskPH…) y la versión de recurso (`FileVersion`) del ejecutable, y suma las instaladas por SuitHov. Compara versiones con las releases públicas, avisa en «Novedades» y con notificaciones de Windows, permite actualizar una a una o todas en lote («Actualizar todo») y aplica el sistema de actualizaciones del ecosistema: manifiesto opcional `hovilden-update.json` (activo, SHA-256, argumentos, procesos a cerrar y relanzado), cierre de la app abierta, verificación de la versión realmente instalada tras el instalador y relanzado automático. Contrato completo en [`docs/ACTUALIZACIONES.md`](docs/ACTUALIZACIONES.md). |
 | **Actualización de SuitHov** | El propio lanzador se actualiza desde su release público: descarga el instalador NSIS oficial, verifica su hash, lanza un ayudante desacoplado que espera a que SuitHov cierre, instala en silencio y borra el instalador y el script. |
 | **Bandeja con consumo mínimo** | «Iniciar con Windows» (registro `HKCU\...\Run` con `--startup`), «Iniciar minimizado» y «Cerrar a la bandeja». Al cerrarse a la bandeja se **destruyen la ventana y WebView2**; solo queda el proceso Rust (≈2 MB de memoria de trabajo) con un hilo que despierta cada 45 s para comprobar si toca buscar actualizaciones. Al pulsar la bandeja se recrea la ventana. Instancia única y botones laterales del ratón para atrás/adelante. |
-| **Interfaz** | Tema oscuro y claro (o automático), español / English / 中文, movimiento reducido, barra lateral compacta, búsqueda global (`Ctrl+K`), notificaciones internas, estados vacíos claros y accesibilidad por teclado. Estética heredera de MoHov y Crimson.Hov: negro cálido, carmesí, Manrope + Space Grotesk y iconos Keyline. |
+| **Interfaz Crimson** | Ventana transparente con marco fino y panel de contenido redondeado, igual que Crimson.Hov y el marco de `Borde redondeado.html`: la barra de título, la lateral y la franja que rodea al contenido comparten la superficie del marco, sin brillos ni degradados decorativos y con radios contenidos. Icono propio con esquinas redondeadas y transparencia real en la barra de tareas, la bandeja, la ventana, el instalador y el desinstalador; un hook NSIS avisa al shell para refrescar el icono cacheado al actualizar. Iconos de app siempre sobre fondo oscuro opaco (los PNG transparentes ya no dejan ver el monograma detrás). Manrope + Space Grotesk e iconos Keyline. |
+| **Personalización** | Tema oscuro, claro o automático; 9 perfiles de color (Original, Midnight, Amethyst, Rosewood, Ember, Forest, Abyss, Amber y Creeper); color de acento con 9 presets, selector, hexadecimal y rueda de tono; brillo de la interfaz (60–140 %); marco redondeado opcional; y fondo con imagen propia (brillo, transparencia de tarjetas y difuminado). Los cambios se aplican al instante y se guardan en `settings.json`. |
+| **Gatito de donación** | El mismo gatito animado de Crimson.Hov y AccessH aparece de vez en cuando en una esquina del contenido con saludos localizados (es/en/zh), se vuelve translúcido al pasar el cursor y ofrece enlaces a Ko-fi y PayPal. Se pausa con modales, con el dock de instalación, con la ventana oculta o con «Reducir movimiento», y puede desactivarse o probarse desde Ajustes. |
 | **Novedades** | Tarjeta de actualización de SuitHov, estado de la comprobación automática y cuota pública de GitHub, lista de apps instaladas con actualizaciones y línea de tiempo con los últimos lanzamientos públicos de Hovilden. |
-| **Ajustes y datos** | Inicio con Windows, minimizado, bandeja, notificaciones (con prueba), frecuencia de comprobación (1/3/6/12/24 h), tema, animaciones, barra lateral, idioma, paquetes de idioma, tamaño de caché, limpieza de caché/traducciones/temporales y restablecimiento de ajustes. |
+| **Ajustes y datos** | Inicio con Windows, minimizado, bandeja, notificaciones (con prueba), frecuencia de comprobación (12 h por defecto; 1/3/6/12/24 h), apariencia y personalización completas, fondo, gatito, animaciones, barra lateral, idioma, paquetes de idioma, tamaño de caché, limpieza de caché/traducciones/temporales y restablecimiento de ajustes. |
 | **Acerca de** | Identidad, enlaces de Hovilden, cómo funciona, tecnologías, créditos y carpeta de datos local. |
 
 ## Capturas
@@ -50,6 +54,14 @@ Está construido con **Rust + Tauri 2 + React + TypeScript**, sin cuentas, sin t
 | --- | --- |
 | ![README traducido](docs/screenshots/detail-translated.png) | ![Modal QR](docs/screenshots/qr-modal.png) |
 
+| Animación dentro del QR | Instaladas |
+| --- | --- |
+| ![Animación de generación dentro del QR](docs/screenshots/qr-intro.png) | ![Instaladas](docs/screenshots/installed.png) |
+
+| Nuevo en Hovilden | Panel flotante de tarjeta |
+| --- | --- |
+| ![Héroe Nuevo en Hovilden](docs/screenshots/hero-nuevo.png) | ![Panel flotante de una tarjeta](docs/screenshots/app-card-float.png) |
+
 | Novedades | Ajustes |
 | --- | --- |
 | ![Novedades](docs/screenshots/updates.png) | ![Ajustes](docs/screenshots/settings.png) |
@@ -57,6 +69,10 @@ Está construido con **Rust + Tauri 2 + React + TypeScript**, sin cuentas, sin t
 | Tema claro | Acerca de |
 | --- | --- |
 | ![Inicio en tema claro](docs/screenshots/home-light.png) | ![Acerca de](docs/screenshots/about.png) |
+
+| Personalización | Gatito de donación |
+| --- | --- |
+| ![Ajustes de apariencia](docs/screenshots/appearance.png) | ![Gatito de donación](docs/screenshots/home-cat.png) |
 
 ## Descargar e instalar
 
@@ -72,12 +88,12 @@ Requisitos: Windows 10/11 x64 con WebView2 (incluido en Windows actualizado) y c
 ## Cómo funciona el catálogo
 
 1. **Semilla incluida**: el binario lleva una instantánea del catálogo para abrir al instante, incluso sin red.
-2. **Sincronización pública**: al arrancar (si la caché tiene más de 10 minutos), al volver a la ventana y según la frecuencia configurada, SuitHov consulta:
+2. **Sincronización pública**: al arrancar o volver a la ventana (si el catálogo tiene más de 6 horas) y cada 12 horas por defecto (configurable en Ajustes), SuitHov consulta:
    - `GET https://api.github.com/users/Hovilden/repos?per_page=100&type=owner` (solo repositorios públicos, propios y que no sean forks),
    - `GET https://api.github.com/repos/Hovilden/<repo>/releases?per_page=5` para cada repo,
    - los `README.md` desde `raw.githubusercontent.com`.
-3. **Caché con ETag**: cada respuesta se guarda con su ETag. Las peticiones condicionales que responden `304 Not Modified` no consumen la cuota pública (60 peticiones/hora por IP). El botón «Comprobar ahora» siempre consulta, pero reutiliza la caché si nada cambió.
-4. **Límite o sin conexión**: si GitHub responde `403`/`429` por cuota o no hay red, SuitHov conserva el catálogo y avisa con un banner discreto; nunca se queda en blanco.
+3. **Caché con ETag y sondeo moderado**: cada respuesta se guarda con su ETag. Las peticiones condicionales que responden `304 Not Modified` no consumen la cuota pública (60 peticiones/hora por IP). Las comprobaciones automáticas se espacian 12 h por defecto y nunca se repiten antes de 6 h; tras un fallo o límite de cuota se espera antes de reintentar. El botón «Comprobar ahora» siempre consulta al instante, pero reutiliza la caché si nada cambió.
+4. **Límite o sin conexión**: si GitHub responde `403`/`429` por cuota o no hay red, SuitHov conserva el catálogo y avisa con un banner discreto; nunca se queda en blanco ni sigue consultando mientras dura el límite.
 5. **Detección de repositorios nuevos**: cualquier repositorio público nuevo de `Hovilden` entra en la siguiente sincronización. Si es un repo de código sin releases, aparece como «Próximamente» con su README; cuando publiques un release con instaladores, se habilitan las descargas. Los repos `*-Releases` se fusionan con su app principal.
 6. **Notificaciones**: al detectar un proyecto nuevo o una actualización de una app instalada se guarda el aviso para no repetirlo y se envía una notificación de Windows en el idioma de la interfaz.
 
@@ -103,7 +119,8 @@ No se lee ningún token de GitHub, no se envía cabecera `Authorization` y no se
 
 - **Apps instaladas**: se comparan las versiones detectadas (Registro de Windows o instalación portable propia) con la última release pública. Las actualizaciones aparecen en «Novedades» y en la ficha de cada app. Las apps detectadas fuera de SuitHov también se actualizan con el instalador oficial.
 - **SuitHov**: la tarjeta de «Novedades» ofrece «Actualizar SuitHov» cuando el release público de `Hovilden/SuitHov` tiene una versión mayor que la instalada. El instalador se guarda en `%TEMP%\SuitHov\updates`, se verifica, se lanza un script PowerShell oculto que espera el cierre de SuitHov, instala con `/S` y limpia ambos archivos.
-- **Comprobación automática**: activada por defecto cada 6 horas; funciona también en la bandeja. Si una comprobación falla, se reintenta a los 30 minutos.
+- **Comprobación automática**: activada por defecto cada 12 horas; funciona también en la bandeja. Si una comprobación falla, se reintenta a los 30 minutos (o cuando pase el límite de cuota de GitHub).
+- **Sistema de actualizaciones del ecosistema**: además del catálogo, cada app puede publicar un manifiesto `hovilden-update.json` con su activo, SHA-256, argumentos silenciosos, procesos a cerrar y relanzado. SuitHov cierra la app abierta, instala en silencio, verifica la versión realmente instalada y la relanza si estaba abierta. El contrato para el resto de aplicaciones está en [`docs/ACTUALIZACIONES.md`](docs/ACTUALIZACIONES.md).
 
 ## Traducción offline de READMEs
 
@@ -132,6 +149,7 @@ No se lee ningún token de GitHub, no se envía cabecera `Authorization` y no se
 | `%APPDATA%\com.hovilden.suithov\http_cache.json` | Respuestas de GitHub con ETag para peticiones condicionales. |
 | `%APPDATA%\com.hovilden.suithov\cache\translations\` | Traducciones offline cacheadas. |
 | `%APPDATA%\com.hovilden.suithov\langpacks\` | Paquetes de idioma personalizados del usuario. |
+| `%APPDATA%\com.hovilden.suithov\backgrounds\` | Imagen de fondo personalizada (`background.png/jpg/webp/gif/bmp`). |
 | `%LOCALAPPDATA%\com.hovilden.suithov\portable\` | Apps portables instaladas por SuitHov. |
 | `%TEMP%\SuitHov\` | Descargas e instaladores efímeros; se vacía al terminar y al arrancar. |
 
@@ -142,9 +160,9 @@ Requisitos: Windows 10/11 con WebView2, Rust 1.80+ (probado con 1.98), Node.js 2
 ```powershell
 npm install
 npm run build                 # tsc + Vite -> dist/
-npm test                      # 28 pruebas de frontend (Vitest)
+npm test                      # 49 pruebas de frontend (Vitest)
 cd src-tauri
-cargo test                    # 48 pruebas de Rust
+cargo test                    # 56 pruebas de Rust
 cargo clippy --all-targets -- -D warnings
 cargo build --release         # ejecutable + recursos
 cd ..
@@ -170,11 +188,11 @@ cargo build   # vuelve a incrustar la semilla en el binario
 ```
 SuitHov/
 ├─ src/                       Interfaz React + TypeScript
-│  ├─ components/             TitleBar, Sidebar, TopBar, AppCard, QrModal, MarkdownView, InstallDock…
-│  ├─ context/AppContext.tsx  Estado global, eventos, instalaciones, navegación
+│  ├─ components/             TitleBar, Sidebar, TopBar, AppCard, AppIcon, QrModal, MarkdownView, InstallDock, DonationCat…
+│  ├─ context/AppContext.tsx  Estado global, eventos, instalaciones, navegación, apariencia
 │  ├─ views/                  Home, Catalog, Detail, Updates, Installed, Settings, About
-│  ├─ lib/                    api, lógica pura, i18n (es/en/zh), markdown, tipos
-│  ├─ styles/                 base, layout, components, views, markdown
+│  ├─ lib/                    api, appearance, donationCat, lógica pura, i18n (es/en/zh), markdown, tipos
+│  ├─ styles/                 base, layout, components, views, markdown, cat
 │  └─ test/                   setup de Vitest
 ├─ src-tauri/
 │  ├─ src/
@@ -183,8 +201,9 @@ SuitHov/
 │  │  ├─ translations.rs      Motor offline + carga de paquetes de idioma
 │  │  ├─ installer.rs         Descarga, SHA-256, NSIS/MSI/MSIX/ZIP, QR, limpieza
 │  │  ├─ updater.rs           Autoactualización de SuitHov, abrir/desinstalar
-│  │  ├─ state.rs             Estado persistente, refresco, notificaciones, traducción cacheada
-│  │  ├─ system.rs            Registro de Windows, detección de apps, bandeja, notificaciones
+│  │  ├─ state.rs             Estado persistente, refresco, notificaciones, hero de repos nuevos, traducción cacheada
+│  │  ├─ updates.rs           Manifiesto hovilden-update.json y plan de actualización del ecosistema
+│  │  ├─ system.rs            Registro de Windows, detección de apps y FileVersion, cierre de apps, bandeja, notificaciones
 │  │  ├─ tray.rs              Ventana bajo demanda y ciclo bandeja (destruir/recrear WebView2)
 │  │  ├─ commands.rs          Comandos IPC validados
 │  │  └─ lib.rs / main.rs     Arranque, plugin de instancia única, hilo de fondo
@@ -192,9 +211,10 @@ SuitHov/
 │  ├─ resources/seed_catalog.json
 │  └─ capabilities/           Permisos mínimos de Tauri
 ├─ catalog/icons/             Icono de Crimson.Hov usado por el catálogo
-├─ docs/                      Diseño, arquitectura, traducciones y capturas
+├─ docs/                      Diseño, arquitectura, actualizaciones, traducciones, capturas
+│  └─ qr.html                 Página de descarga para QR Android (GitHub Pages)
 ├─ scripts/                   Utilidades de mantenimiento y QA (CDP, glosarios, semilla)
-├─ design/icon.svg            Icono temporal de SuitHov
+├─ design/icon.svg            Icono oficial de SuitHov (fuente; adaptado a src-tauri/icons y public/suithov-mark.svg)
 └─ THIRD_PARTY_NOTICES.md
 ```
 

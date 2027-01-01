@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { CircleAlert, RefreshCw } from "@keyline-icons/react";
 import { Banner } from "./components/Banner";
+import { DonationCat } from "./components/DonationCat";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { InstallDock } from "./components/InstallDock";
 import { QrModal } from "./components/QrModal";
@@ -22,12 +23,13 @@ function SplashScreen() {
   const { t } = useI18n();
   return (
     <div className="splash" role="status" aria-live="polite">
-      <div className="splash__glow" aria-hidden="true" />
-      <img className="splash__mark" src="/suithov-mark.svg" alt="" width={86} height={86} draggable={false} />
-      <strong className="splash__name">SuitHov</strong>
-      <span className="splash__hint">{t("common.loading")}</span>
-      <div className="splash__bar" aria-hidden="true">
-        <span />
+      <div className="splash__panel">
+        <img className="splash__mark" src="/suithov-mark.svg" alt="" width={72} height={72} draggable={false} />
+        <strong className="splash__name">SuitHov</strong>
+        <span className="splash__hint">{t("common.loading")}</span>
+        <div className="splash__bar" aria-hidden="true">
+          <span />
+        </div>
       </div>
     </div>
   );
@@ -53,9 +55,10 @@ function FatalScreen({ message }: { message: string }) {
 }
 
 function Shell() {
-  const { loading, fatalError, route, banner } = useApp();
+  const { loading, fatalError, route, banner, settings, backgroundImage } = useApp();
   const scrollRef = useRef<HTMLDivElement>(null);
   const routeKey = JSON.stringify(route);
+  const showBg = Boolean(backgroundImage) && settings?.bgImageEnabled !== false;
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: 0, behavior: "auto" });
@@ -77,13 +80,27 @@ function Shell() {
       <TitleBar />
       <div className="app-body">
         <Sidebar />
-        <main className="app-main">
-          <TopBar />
-          <Banner />
-          <div className="app-scroll" ref={scrollRef}>
-            <div className="app-scroll__inner">{view}</div>
+        <div className="content-frame">
+          <div className="app-frame-bg" aria-hidden="true">
+            {showBg && (
+              <div
+                key={backgroundImage}
+                className="app-bg-image"
+                style={{ backgroundImage: `url(${JSON.stringify(backgroundImage)})` }}
+              />
+            )}
           </div>
-        </main>
+          <main className="app-main">
+            <TopBar />
+            <Banner />
+            <div className="app-scroll" ref={scrollRef}>
+              <div className="app-scroll__inner" key={routeKey}>
+                {view}
+              </div>
+            </div>
+          </main>
+          <DonationCat />
+        </div>
       </div>
       <Toasts />
       <InstallDock />

@@ -9,6 +9,7 @@ use crate::models::{
 };
 use crate::system::{self, DetectedApp};
 use crate::translations::{self, LangpackRegistry};
+use base64::Engine;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
@@ -18,6 +19,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Manager};
+
+/// Ventana mínima entre comprobaciones automáticas del catálogo (6 horas).
+/// Las comprobaciones manuales («Comprobar ahora») no se ven afectadas.
+pub const AUTO_REFRESH_WINDOW_SECS: u64 = 6 * 3600;
 
 pub fn now_unix() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
@@ -120,7 +125,7 @@ impl AppState {
         let http_cache_path = data_dir.join("http_cache.json");
 
         let settings = read_json::<Settings>(&settings_path).map(|s| s.sanitized()).unwrap_or_default();
-        let persisted = read_json::<PersistedState>(&state_path).unwrap_or_default();
+        let mut persisted = read_json::<PersistedState>(&state_path).unwrap_or_default();
         let installed = persisted.installed.clone();
         let http_cache = HttpCache::load(&http_cache_path);
         let langpacks = LangpackRegistry::load(&data_dir);
@@ -137,6 +142,18 @@ impl AppState {
         // Nunca confiar en un catálogo cacheado con repositorios de otro dueño.
         let mut catalog = catalog;
         catalog.apps.retain(|a| validate_owner_repo(&a.repo));
+
+        // El héroe «Nuevo en Hovilden» solo anuncia repositorios añadidos después
+        // de la primera sincronización. Los repos existentes forman la base y no
+        // se anuncian como nuevos.
+        if persisted.hero_seen.is_empty() {
+            for app in catalog.apps.iter().filter(|a| !a.is_launcher) {
+                persisted.hero_seen.push(app.id.clone());
+            }
+            if let Ok(json) = serde_json::to_string_pretty(&persisted) {
+                let _ = write_atomic(&state_path, &json);
+            }
+        }
 
         let state = Self {
             data_dir,
@@ -196,7 +213,56 @@ impl AppState {
         let json = serde_json::to_string_pretty(&next).map_err(|e| format!("No se pudo serializar la configuración: {e}"))?;
         write_atomic(&self.settings_path, &json)?;
         *lock(&self.settings) = next.clone();
+        // Limpieza de imágenes de fondo que ya no se usan.
+        if next.bg_image.is_empty() {
+            remove_background_files(&self.data_dir);
+        } else if !old.bg_image.is_empty() && old.bg_image != next.bg_image {
+            let _ = fs::remove_file(background_dir(&self.data_dir).join(&old.bg_image));
+        }
         Ok(next)
+    }
+
+    /// Guarda una imagen de fondo personalizada (data URL raster) en la carpeta
+    /// de datos y actualiza los ajustes. Devuelve el snapshot ya con la imagen.
+    pub fn set_background_image(&self, data_url: &str) -> Result<Snapshot, String> {
+        let (bytes, ext) = decode_image_data_url(data_url)?;
+        let dir = background_dir(&self.data_dir);
+        fs::create_dir_all(&dir).map_err(|e| format!("No se pudo crear la carpeta de fondos: {e}"))?;
+        let filename = format!("background.{ext}");
+        let tmp = dir.join(format!("{filename}.tmp"));
+        let dest = dir.join(&filename);
+        fs::write(&tmp, &bytes).map_err(|e| format!("No se pudo guardar la imagen: {e}"))?;
+        if dest.exists() {
+            let _ = fs::remove_file(&dest);
+        }
+        fs::rename(&tmp, &dest).map_err(|e| format!("No se pudo guardar la imagen: {e}"))?;
+        for entry in fs::read_dir(&dir).into_iter().flatten().filter_map(|e| e.ok()) {
+            if entry.file_name().to_string_lossy() != filename {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+        let mut next = lock(&self.settings).clone();
+        next.bg_image = filename;
+        next.bg_image_enabled = true;
+        let next = next.sanitized();
+        let json = serde_json::to_string_pretty(&next)
+            .map_err(|e| format!("No se pudo serializar la configuración: {e}"))?;
+        write_atomic(&self.settings_path, &json)?;
+        *lock(&self.settings) = next;
+        Ok(self.snapshot())
+    }
+
+    /// Quita la imagen de fondo personalizada y limpia los archivos.
+    pub fn clear_background_image(&self) -> Result<Snapshot, String> {
+        remove_background_files(&self.data_dir);
+        let mut next = lock(&self.settings).clone();
+        next.bg_image = String::new();
+        next.bg_image_enabled = false;
+        let json = serde_json::to_string_pretty(&next)
+            .map_err(|e| format!("No se pudo serializar la configuración: {e}"))?;
+        write_atomic(&self.settings_path, &json)?;
+        *lock(&self.settings) = next;
+        Ok(self.snapshot())
     }
 
     pub fn save_persisted(&self) {
@@ -274,6 +340,20 @@ impl AppState {
         self.save_persisted();
     }
 
+    /// Marca como visto un repositorio nuevo y lo saca de la cola del héroe de
+    /// Inicio. A partir de aquí no vuelve a anunciarse.
+    pub fn acknowledge_new_repo(&self, app_id: &str) -> Snapshot {
+        {
+            let mut persisted = lock(&self.persisted);
+            persisted.pending_heroes.retain(|id| id != app_id);
+            if !app_id.is_empty() && !persisted.hero_seen.iter().any(|id| id == app_id) {
+                persisted.hero_seen.push(app_id.to_string());
+            }
+        }
+        self.save_persisted();
+        self.snapshot()
+    }
+
     // -----------------------------------------------------------------------
     // Snapshot / actualizaciones disponibles
     // -----------------------------------------------------------------------
@@ -317,6 +397,21 @@ impl AppState {
         installed.sort_by_key(|a| a.name.to_lowercase());
         let updates = Self::compute_updates(&catalog, &installed);
         let langpacks = lock(&self.langpacks).list();
+        let background_image = if settings.bg_image_enabled || !settings.bg_image.is_empty() {
+            background_data_url(&self.data_dir, &settings.bg_image)
+        } else {
+            None
+        };
+        let catalog_ids: HashSet<&str> = catalog.apps.iter().map(|a| a.id.as_str()).collect();
+        let pending_heroes: Vec<String> = {
+            let persisted = lock(&self.persisted);
+            persisted
+                .pending_heroes
+                .iter()
+                .filter(|id| catalog_ids.contains(id.as_str()))
+                .cloned()
+                .collect()
+        };
         Snapshot {
             settings,
             catalog,
@@ -324,6 +419,8 @@ impl AppState {
             updates,
             langpacks,
             autostart_enabled: system::is_autostart_enabled(),
+            background_image,
+            pending_heroes,
         }
     }
 
@@ -348,8 +445,10 @@ impl AppState {
 
     /// Refresca el catálogo desde la API pública de GitHub.
     ///
-    /// `force = false` respeta una ventana de 10 minutos para evitar ráfagas;
-    /// `force = true` (botón «Comprobar ahora») siempre consulta, aunque usa ETag.
+    /// `force = false` (arranque, volver a mostrar la ventana, hilo de fondo)
+    /// solo consulta si el catálogo tiene más de `AUTO_REFRESH_WINDOW_SECS`;
+    /// `force = true` (botón «Comprobar ahora») siempre consulta, aunque usa
+    /// ETag. Tras un fallo o un límite de cuota se espera antes de reintentar.
     pub fn refresh_catalog(&self, app: Option<&AppHandle>, force: bool) -> RefreshResult {
         let _refresh_guard = lock(&self.refresh_lock);
         let now = now_unix();
@@ -358,15 +457,30 @@ impl AppState {
 
         if !force {
             let age = now.saturating_sub(prev.fetched_at);
-            let checked_age = now.saturating_sub(prev.checked_at);
-            if prev.fetched_at > 0 && age < 600 && checked_age < 600 {
+            let since_attempt = now.saturating_sub(prev.checked_at);
+            if prev.fetched_at > 0 && age < AUTO_REFRESH_WINDOW_SECS {
                 return self.cached_result(prev, None, true, false);
             }
-            if checked_age < 15 {
+            if prev.checked_at > 0 && since_attempt < 60 {
                 let recent = lock(&self.last_live_attempt).map(|t| t.elapsed() < Duration::from_secs(15)).unwrap_or(false);
-                if recent {
-                    return self.cached_result(prev, None, true, false);
+                if recent || self.last_refresh_failed.load(Ordering::SeqCst) {
+                    return self.cached_result(prev, None, !self.last_refresh_failed.load(Ordering::SeqCst), false);
                 }
+            }
+            if self.last_refresh_failed.load(Ordering::SeqCst) {
+                let backoff = prev
+                    .rate_reset
+                    .filter(|r| *r > now)
+                    .map(|r| r - now)
+                    .unwrap_or(1800)
+                    .min(AUTO_REFRESH_WINDOW_SECS);
+                if since_attempt < backoff {
+                    let rate_limited = prev.rate_remaining == Some(0);
+                    return self.cached_result(prev, None, false, rate_limited);
+                }
+            }
+            if prev.rate_remaining == Some(0) && prev.rate_reset.map(|r| now < r).unwrap_or(false) {
+                return self.cached_result(prev, None, false, true);
             }
         }
         *lock(&self.last_live_attempt) = Some(Instant::now());
@@ -381,6 +495,7 @@ impl AppState {
                 catalog.fetched_at = now;
                 catalog.checked_at = now;
                 catalog.source = "live".to_string();
+                catalog.rate_reset = None;
                 *lock(&self.catalog) = catalog;
                 self.save_http_cache();
                 self.last_refresh_failed.store(false, Ordering::SeqCst);
@@ -400,14 +515,31 @@ impl AppState {
                 let mut new_updates: Vec<UpdateInfo> = Vec::new();
                 {
                     let mut persisted = lock(&self.persisted);
-                    if !prev_ids.is_empty() {
+                    if prev_ids.is_empty() {
+                        // Primer catálogo con apps: forman la base, no son "nuevos".
                         for a in snapshot.catalog.apps.iter().filter(|a| !a.is_launcher) {
+                            if !persisted.hero_seen.iter().any(|id| id == &a.id) {
+                                persisted.hero_seen.push(a.id.clone());
+                            }
+                        }
+                    } else {
+                        for a in snapshot.catalog.apps.iter().filter(|a| !a.is_launcher) {
+                            // Anuncio del héroe: una sola vez por repositorio nuevo.
+                            if !prev_ids.contains(a.id.as_str())
+                                && !persisted.hero_seen.iter().any(|id| id == &a.id)
+                                && !persisted.pending_heroes.iter().any(|id| id == &a.id)
+                            {
+                                persisted.pending_heroes.push(a.id.clone());
+                            }
                             if !prev_ids.contains(a.id.as_str()) && !persisted.notified_projects.contains(&a.id) {
                                 persisted.notified_projects.push(a.id.clone());
                                 new_apps.push(a.display_name.clone());
                             }
                         }
                     }
+                    let catalog_ids: HashSet<&str> =
+                        snapshot.catalog.apps.iter().map(|a| a.id.as_str()).collect();
+                    persisted.pending_heroes.retain(|id| catalog_ids.contains(id.as_str()));
                     for u in &snapshot.updates {
                         let already = persisted
                             .notified_updates
@@ -614,6 +746,89 @@ impl AppState {
             removed: before > 0,
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// Imagen de fondo personalizada
+// ---------------------------------------------------------------------------
+
+const MAX_BG_IMAGE_BYTES: usize = 10 * 1024 * 1024;
+
+pub fn background_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("backgrounds")
+}
+
+pub fn remove_background_files(data_dir: &Path) {
+    let dir = background_dir(data_dir);
+    if let Ok(entries) = fs::read_dir(&dir) {
+        for entry in entries.filter_map(|e| e.ok()) {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// Decodifica un data URL de imagen raster permitido y valida su firma mágica.
+/// Devuelve `(bytes, extensión canónica)`.
+pub fn decode_image_data_url(data_url: &str) -> Result<(Vec<u8>, &'static str), String> {
+    let (header, payload) = data_url
+        .split_once(',')
+        .ok_or_else(|| "La imagen no tiene un formato de data URL válido.".to_string())?;
+    let header_lower = header.trim().to_ascii_lowercase();
+    let (ext, expected) = match header_lower.as_str() {
+        "data:image/png;base64" => ("png", "png"),
+        "data:image/jpeg;base64" | "data:image/jpg;base64" => ("jpg", "jpg"),
+        "data:image/webp;base64" => ("webp", "webp"),
+        "data:image/gif;base64" => ("gif", "gif"),
+        "data:image/bmp;base64" => ("bmp", "bmp"),
+        _ => return Err("Formato de imagen no admitido. Usa PNG, JPG, WebP, GIF o BMP.".to_string()),
+    };
+    if payload.len() > (MAX_BG_IMAGE_BYTES * 4) / 3 + 16 {
+        return Err("La imagen supera el tamaño máximo de 10 MB.".to_string());
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(payload.trim().as_bytes())
+        .map_err(|_| "La imagen está dañada o no se pudo decodificar.".to_string())?;
+    if bytes.is_empty() || bytes.len() > MAX_BG_IMAGE_BYTES {
+        return Err("La imagen supera el tamaño máximo de 10 MB.".to_string());
+    }
+    let magic_ok = match expected {
+        "png" => bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]),
+        "jpg" => bytes.starts_with(&[0xFF, 0xD8, 0xFF]),
+        "gif" => bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a"),
+        "webp" => bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP",
+        "bmp" => bytes.starts_with(b"BM"),
+        _ => false,
+    };
+    if !magic_ok {
+        return Err("El archivo no parece una imagen válida del tipo indicado.".to_string());
+    }
+    Ok((bytes, ext))
+}
+
+pub fn background_data_url(data_dir: &Path, filename: &str) -> Option<String> {
+    if filename.is_empty() {
+        return None;
+    }
+    let safe = crate::models::sanitize_bg_filename(filename);
+    if safe.is_empty() {
+        return None;
+    }
+    let path = background_dir(data_dir).join(&safe);
+    let meta = fs::metadata(&path).ok()?;
+    if meta.len() == 0 || meta.len() > MAX_BG_IMAGE_BYTES as u64 {
+        return None;
+    }
+    let bytes = fs::read(&path).ok()?;
+    let mime = match safe.rsplit('.').next().unwrap_or("").to_ascii_lowercase().as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "bmp" => "image/bmp",
+        _ => return None,
+    };
+    let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+    Some(format!("data:{mime};base64,{encoded}"))
 }
 
 /// Textos de notificación del sistema en el idioma de la interfaz.
@@ -846,5 +1061,32 @@ mod tests {
         let back: CachedTranslation = serde_json::from_str(&json).unwrap();
         assert_eq!(back.markdown, "# Hello");
         assert!(back.translated);
+    }
+
+    #[test]
+    fn background_image_data_url_roundtrip() {
+        const PNG_1X1: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+        let data_url = format!("data:image/png;base64,{PNG_1X1}");
+        let (bytes, ext) = decode_image_data_url(&data_url).unwrap();
+        assert_eq!(ext, "png");
+        assert!(bytes.starts_with(&[0x89, b'P', b'N', b'G']));
+
+        // Firma que no coincide con el MIME declarado y formatos no admitidos.
+        assert!(decode_image_data_url("data:image/jpeg;base64,").is_err());
+        assert!(decode_image_data_url(&format!("data:image/jpeg;base64,{PNG_1X1}")).is_err());
+        assert!(decode_image_data_url("data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=").is_err());
+        assert!(decode_image_data_url("no-es-data-url").is_err());
+
+        let dir = std::env::temp_dir().join(format!("suithov_bg_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(background_dir(&dir)).unwrap();
+        fs::write(background_dir(&dir).join("background.png"), &bytes).unwrap();
+        let stored = background_data_url(&dir, "background.png").unwrap();
+        assert!(stored.starts_with("data:image/png;base64,"));
+        assert!(background_data_url(&dir, "../background.png").is_none());
+        assert!(background_data_url(&dir, "missing.png").is_none());
+        remove_background_files(&dir);
+        assert!(background_data_url(&dir, "background.png").is_none());
+        let _ = fs::remove_dir_all(&dir);
     }
 }

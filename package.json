@@ -1,7 +1,7 @@
 {
   "name": "suithov",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.3",
   "description": "SuitHov — lanzador de aplicaciones de Hovilden (Tauri 2 + Rust + React)",
   "type": "module",
   "scripts": {

@@ -246,9 +246,8 @@ export function DetailView({ appId }: { appId: string }) {
       </button>
 
       <section className="detail-hero">
-        <div className="detail-hero__backdrop" aria-hidden="true" />
         <div className="detail-hero__icon">
-          <AppIcon app={app} size={132} eager />
+          <AppIcon app={app} size={108} eager />
         </div>
         <div className="detail-hero__main">
           <div className="detail-hero__chips">

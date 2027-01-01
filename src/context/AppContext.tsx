@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { backend, ensureNotificationPermission, listen } from "../lib/api";
+import { applyAppearance } from "../lib/appearance";
 import { translate } from "../lib/i18n";
 import { findLauncherUpdate, userApps } from "../lib/logic";
 import type {
@@ -45,6 +46,9 @@ interface AppContextValue {
   updates: UpdateInfo[];
   langpacks: LangpackInfo[];
   apps: AppEntry[];
+  backgroundImage: string | null;
+  pendingHeroes: string[];
+  acknowledgeNewRepo: (appId: string) => Promise<void>;
   launcherUpdate: ReturnType<typeof findLauncherUpdate>;
   checking: boolean;
   banner: BannerKind;
@@ -64,6 +68,8 @@ interface AppContextValue {
   dismissToast: (id: number) => void;
   refresh: (force?: boolean) => Promise<void>;
   updateSettings: (patch: Partial<Settings>) => Promise<boolean>;
+  setBackgroundImage: (dataUrl: string) => Promise<boolean>;
+  clearBackgroundImage: () => Promise<boolean>;
   installApp: (appId: string, assetId: number) => Promise<InstallOutcome | null>;
   installLauncherUpdate: (assetId: number) => Promise<InstallOutcome | null>;
   activeJob: ProgressEvent | null;
@@ -242,25 +248,30 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, [applySnapshot]);
 
-  // Tema, idioma y movimiento reducido.
+  // Apariencia: tema, perfil de color, acento, brillo, fondo, marco y movimiento.
+  const settingsForAppearance = snapshot?.settings;
+  const backgroundForAppearance = snapshot?.backgroundImage ?? null;
   useEffect(() => {
-    const settings = snapshot?.settings;
-    if (!settings) return;
+    if (!settingsForAppearance) return;
     const media = window.matchMedia("(prefers-color-scheme: light)");
     const apply = () => {
       const resolved =
-        settings.theme === "system" ? (media.matches ? "light" : "dark") : settings.theme === "light" ? "light" : "dark";
-      document.documentElement.dataset.theme = resolved;
-      document.documentElement.dataset.motion = settings.reducedMotion ? "reduced" : "full";
-      document.documentElement.lang = settings.locale || "es";
+        settingsForAppearance.theme === "system"
+          ? media.matches
+            ? "light"
+            : "dark"
+          : settingsForAppearance.theme === "light"
+            ? "light"
+            : "dark";
+      applyAppearance(settingsForAppearance, resolved, Boolean(backgroundForAppearance));
     };
     apply();
     const onChange = () => {
-      if (settings.theme === "system") apply();
+      if (settingsForAppearance.theme === "system") apply();
     };
     media.addEventListener?.("change", onChange);
     return () => media.removeEventListener?.("change", onChange);
-  }, [snapshot?.settings]);
+  }, [settingsForAppearance, backgroundForAppearance]);
 
   // Botones laterales del ratón para atrás/adelante.
   useEffect(() => {
@@ -333,6 +344,46 @@ export function AppProvider({ children }: { children: ReactNode }) {
       } catch (err) {
         pushToast("error", translate(current.settings.locale, "settings.saveError", { error: String(err) }));
         return false;
+      }
+    },
+    [applySnapshot, pushToast],
+  );
+
+  const setBackgroundImage = useCallback(
+    async (dataUrl: string): Promise<boolean> => {
+      try {
+        const fresh = await backend.setBackgroundImage(dataUrl);
+        applySnapshot(fresh);
+        return true;
+      } catch (err) {
+        const locale = snapshotRef.current?.settings.locale ?? "es";
+        pushToast("error", translate(locale, "settings.bg.error"), String(err));
+        return false;
+      }
+    },
+    [applySnapshot, pushToast],
+  );
+
+  const clearBackgroundImage = useCallback(async (): Promise<boolean> => {
+    try {
+      const fresh = await backend.clearBackgroundImage();
+      applySnapshot(fresh);
+      return true;
+    } catch (err) {
+      const locale = snapshotRef.current?.settings.locale ?? "es";
+      pushToast("error", translate(locale, "settings.bg.error"), String(err));
+      return false;
+    }
+  }, [applySnapshot, pushToast]);
+
+  const acknowledgeNewRepo = useCallback(
+    async (appId: string) => {
+      try {
+        const fresh = await backend.acknowledgeNewRepo(appId);
+        applySnapshot(fresh);
+      } catch (err) {
+        const locale = snapshotRef.current?.settings.locale ?? "es";
+        pushToast("error", translate(locale, "error.generic"), String(err));
       }
     },
     [applySnapshot, pushToast],
@@ -506,6 +557,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     updates: snapshot?.updates ?? [],
     langpacks: snapshot?.langpacks ?? [],
     apps,
+    backgroundImage: snapshot?.backgroundImage ?? null,
+    pendingHeroes: snapshot?.pendingHeroes ?? [],
+    acknowledgeNewRepo,
     launcherUpdate,
     checking,
     banner,
@@ -525,6 +579,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     dismissToast,
     refresh,
     updateSettings,
+    setBackgroundImage,
+    clearBackgroundImage,
     installApp,
     installLauncherUpdate,
     activeJob,

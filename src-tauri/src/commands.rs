@@ -1,7 +1,9 @@
 //! Comandos IPC expuestos al frontend. Todo lo privilegiado (red, archivos,
 //! ejecución de instaladores, registro) vive aquí y valida sus entradas.
 
-use crate::installer::{cancel_active, execute_install, is_allowed_external_url, is_allowed_download_url, make_qr_data_url};
+use crate::installer::{
+    cancel_active, execute_install, is_allowed_download_url, is_allowed_external_url, make_qr_payload, qr_target_url,
+};
 use crate::models::{
     ActionResult, Bootstrap, InstallOutcome, LangpackInfo, QrResult, RefreshResult, Settings, Snapshot,
     StorageInfo, TranslationResult,
@@ -66,6 +68,25 @@ pub fn get_snapshot(state: State<'_, AppState>) -> Snapshot {
     state.snapshot()
 }
 
+/// Guarda una imagen de fondo personalizada (data URL PNG/JPG/WebP/GIF/BMP).
+#[tauri::command]
+pub fn set_background_image(state: State<'_, AppState>, data_url: String) -> Result<Snapshot, String> {
+    state.set_background_image(&data_url)
+}
+
+/// Elimina la imagen de fondo personalizada.
+#[tauri::command]
+pub fn clear_background_image(state: State<'_, AppState>) -> Result<Snapshot, String> {
+    state.clear_background_image()
+}
+
+/// Marca como visto un repositorio nuevo para que el héroe de Inicio no vuelva
+/// a mostrarlo.
+#[tauri::command]
+pub fn acknowledge_new_repo(state: State<'_, AppState>, app_id: String) -> Snapshot {
+    state.acknowledge_new_repo(&app_id)
+}
+
 #[tauri::command]
 pub fn translate_readme(
     state: State<'_, AppState>,
@@ -90,13 +111,16 @@ pub fn generate_qr(state: State<'_, AppState>, app_id: String, asset_id: u64) ->
     if !is_allowed_download_url(&asset.download_url) {
         return Err("La URL del archivo no pertenece a los releases oficiales de Hovilden.".to_string());
     }
-    let data_url = make_qr_data_url(&asset.download_url)?;
+    let target = qr_target_url(&asset.kind, &asset.download_url, &asset.name, &release_version, asset.size);
+    let payload = make_qr_payload(&target)?;
     Ok(QrResult {
-        data_url,
-        url: asset.download_url,
+        data_url: payload.data_url,
+        url: payload.target_url,
         asset_name: asset.name,
         size: asset.size,
         version: release_version,
+        modules: payload.modules,
+        module_count: payload.module_count,
     })
 }
 

@@ -19,9 +19,12 @@ try {
   await c.sleep(700);
 
   // Marca y arranque
-  const brand = await c.evaluate('({ title: document.title, brand: document.querySelector(".titlebar__name")?.innerText, hero: document.querySelector(".hero__title")?.innerText, lang: document.documentElement.lang, theme: document.documentElement.dataset.theme })');
+  const brand = await c.evaluate('({ title: document.title, brand: document.querySelector(".titlebar__name")?.innerText, section: document.querySelector(".home-view .section__title")?.innerText ?? "", cards: document.querySelectorAll(".home-view .app-card").length, hero: Boolean(document.querySelector(".hero")), lang: document.documentElement.lang, theme: document.documentElement.dataset.theme })');
   ok("marca SuitHov en título y barra", brand.title === "SuitHov" && brand.brand === "SuitHov", JSON.stringify(brand));
-  ok("vista de inicio con héroe", Boolean(brand.hero), brand.hero ?? "");
+  ok("vista de inicio con secciones y catálogo", Boolean(brand.section) && brand.cards >= 5, `${brand.section} · ${brand.cards} tarjetas`);
+  // El héroe «Nuevo en Hovilden» solo debe existir si hay repositorios nuevos pendientes.
+  const pending = await c.evaluate('Boolean(document.querySelector(".hero--new"))');
+  ok("héroe solo para repositorios nuevos", brand.hero === pending, `hero=${brand.hero} pending=${pending}`);
 
   // Inicio → catálogo
   await c.evaluate('document.querySelectorAll(".side-link")[1].click()');

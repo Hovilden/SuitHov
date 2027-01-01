@@ -8,16 +8,19 @@
   place-items: center;
   flex-shrink: 0;
   overflow: hidden;
-  background: var(--surface-3);
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.22), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  /* Fondo oscuro opaco siempre: los iconos transparentes (p. ej. AudioH)
+     nunca dejan ver el monograma ni el fondo de la tarjeta. */
+  background: #141418;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.26);
+  transition: transform 0.22s var(--ease-out), box-shadow 0.22s ease;
 }
 .app-icon::after {
   content: "";
   position: absolute;
   inset: 0;
-  z-index: 1;
+  z-index: 3;
   border-radius: inherit;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
   pointer-events: none;
 }
 .app-icon__mono {
@@ -27,7 +30,15 @@
   font-weight: 700;
   letter-spacing: -0.04em;
   line-height: 1;
-  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+  color: #fff;
+}
+.app-icon__skeleton {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(100deg, #1a1a20 30%, #25252d 50%, #1a1a20 70%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
 }
 .app-icon__img {
   position: absolute;
@@ -45,49 +56,39 @@
 }
 
 /* --------------------------------------------------------------------------
-   Tarjeta de aplicación: se eleva y se expande al pasar el cursor / enfocar
+   Tarjeta de aplicación: compacta y plana; se eleva y expande al pasar el
+   cursor o enfocar (la descripción se despliega dentro de la tarjeta).
    -------------------------------------------------------------------------- */
 
 .app-card {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 13px;
+  gap: 10px;
   align-self: start;
-  padding: 17px 17px 15px;
-  border-radius: 20px;
-  background-color: var(--surface);
-  background-image: var(--card-sheen);
+  padding: 12px 12px 11px;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
   border: 1px solid var(--line);
   cursor: pointer;
   overflow: hidden;
   transform: translateY(0);
-  transition: transform 0.26s var(--ease-out), border-color 0.22s, box-shadow 0.26s var(--ease-out),
-    background-color 0.22s;
-}
-.app-card::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(300px 180px at 88% -6%, rgba(var(--accent-rgb), 0.16), transparent 72%);
-  opacity: 0;
-  transition: opacity 0.26s ease;
-  pointer-events: none;
+  transition: transform 0.2s var(--ease-out), border-color 0.18s ease, box-shadow 0.2s ease,
+    background-color 0.18s ease;
 }
 .app-card:hover,
 .app-card:focus-visible {
-  transform: translateY(-4px);
-  border-color: rgba(var(--accent-rgb), 0.42);
-  background-color: var(--surface-2);
-  box-shadow: var(--shadow-card), 0 0 0 1px rgba(var(--accent-rgb), 0.1);
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--accent) 52%, var(--line));
+  background: var(--surface-2);
+  box-shadow: var(--shadow-card);
   z-index: 2;
 }
-.app-card:hover::after,
-.app-card:focus-visible::after {
-  opacity: 1;
+.app-card:active {
+  transform: translateY(0) scale(0.995);
 }
 .app-card.has-update {
-  border-color: rgba(var(--warning-rgb), 0.2);
+  border-color: rgba(var(--warning-rgb), 0.24);
 }
 .app-card.has-update:hover,
 .app-card.has-update:focus-visible {
@@ -99,35 +100,43 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
+}
+.app-card:hover .app-icon,
+.app-card:focus-visible .app-icon {
+  transform: translateY(-1px) scale(1.05);
 }
 .app-card__badges {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 5px;
-  max-width: 64%;
+  gap: 4px;
+  max-width: 66%;
 }
 .app-card__body {
   position: relative;
   z-index: 1;
 }
 .app-card__name {
-  margin-bottom: 5px;
+  margin-bottom: 4px;
   font-family: var(--font-display);
-  font-size: 20px;
+  font-size: 18.5px;
   font-weight: 650;
-  letter-spacing: -0.022em;
+  letter-spacing: -0.02em;
   line-height: 1.15;
   color: var(--text);
+  transition: color 0.15s;
+}
+.app-card:hover .app-card__name {
+  color: var(--accent-strong);
 }
 .app-card__meta {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   color: var(--muted);
   font-size: 11.75px;
-  font-weight: 650;
+  font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -137,73 +146,84 @@
   z-index: 1;
   display: flex;
   flex-wrap: wrap;
-  gap: 2px 6px;
+  gap: 2px 5px;
   margin-top: auto;
 }
 .app-card__platforms .platform-tag {
-  padding: 3px 6px 3px 2px;
+  padding: 2px 5px 2px 2px;
   background: transparent;
   border-color: transparent;
   font-size: 10.75px;
-  transition: background 0.2s, border-color 0.2s;
+  transition: background-color 0.18s, border-color 0.18s;
 }
 .app-card:hover .app-card__platforms .platform-tag,
 .app-card:focus-visible .app-card__platforms .platform-tag {
   background: var(--input-bg);
   border-color: var(--line);
-  padding: 3px 8px;
+  padding: 2px 6px;
 }
-.app-card__expand {
-  position: relative;
-  z-index: 1;
-  display: grid;
-  grid-template-rows: 0fr;
-  opacity: 0;
-  transition: grid-template-rows 0.3s var(--ease-out), opacity 0.22s ease, margin-top 0.3s var(--ease-out);
+/* Panel flotante de descripción: se monta en un portal sobre la ventana, así
+   que no modifica la rejilla ni empuja al resto de tarjetas. */
+.app-card__float {
+  position: fixed;
+  z-index: 75;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px 12px 10px;
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-pop);
+  animation: app-card-float-in 0.16s var(--ease-out);
 }
-.app-card__expand-inner {
-  min-height: 0;
-  overflow: hidden;
-}
-.app-card:hover .app-card__expand,
-.app-card:focus-visible .app-card__expand,
-.app-card:focus-within .app-card__expand {
-  grid-template-rows: 1fr;
-  opacity: 1;
-  margin-top: 1px;
-}
-.app-card__desc {
+.app-card__float-desc {
   display: -webkit-box;
-  -webkit-line-clamp: 4;
+  -webkit-line-clamp: 6;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  padding-top: 11px;
-  border-top: 1px solid var(--line);
   color: var(--text-2);
   font-size: 12.5px;
   line-height: 1.55;
+  user-select: text;
 }
-.app-card__cta {
+.app-card__float-foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-top: 11px;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.app-card__float-meta {
+  color: var(--faint);
+  font-size: 11px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.app-card__float-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   color: var(--accent-strong);
   font-size: 12px;
-  font-weight: 750;
+  font-weight: 700;
+  border-radius: 5px;
+  transition: color 0.15s;
 }
-.app-card__cta svg {
-  transition: transform 0.2s var(--ease-out);
+.app-card__float-cta:hover {
+  color: var(--text);
 }
-.app-card:hover .app-card__cta svg {
+.app-card__float-cta svg {
+  transition: transform 0.18s var(--ease-out);
+}
+.app-card__float-cta:hover svg {
   transform: translateX(3px);
 }
-
-@media (hover: none) {
-  .app-card__expand {
-    grid-template-rows: 1fr;
-    opacity: 1;
-    margin-top: 1px;
+@keyframes app-card-float-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
   }
 }
 
@@ -212,56 +232,68 @@
    -------------------------------------------------------------------------- */
 
 .qr-modal {
-  width: min(820px, 100%);
-  padding: 26px 26px 24px;
+  width: min(760px, 100%);
+  padding: 20px 20px 18px;
   overflow: hidden auto;
-  background: radial-gradient(620px 280px at 92% -12%, rgba(var(--accent-rgb), 0.15), transparent 66%), var(--surface);
-  border-radius: 26px;
+  background: var(--modal-bg);
+  border-radius: var(--radius-xl);
+}
+/* Animación de generación dibujada dentro de la propia caja del QR: los
+   módulos reales se ensamblan, los recorre el haz y estallan mientras el
+   lienzo se funde con el SVG real que queda debajo. No tapa el modal. */
+.qr-anim {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  cursor: pointer;
 }
 .qr-modal__intro {
   display: flex;
   align-items: flex-start;
-  gap: 13px;
-  padding-right: 38px;
-  margin-bottom: 20px;
+  gap: 11px;
+  padding-right: 34px;
+  margin-bottom: 14px;
 }
 .qr-modal__icon {
   display: grid;
   place-items: center;
-  width: 48px;
-  height: 48px;
-  border-radius: 15px;
-  background: linear-gradient(160deg, #f25059, #b9141e);
-  color: #fff;
+  width: 40px;
+  height: 40px;
+  border-radius: 9px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
   flex-shrink: 0;
-  box-shadow: 0 10px 24px rgba(var(--accent-rgb), 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
 .qr-modal__title {
   font-family: var(--font-display);
-  font-size: 24px;
+  font-size: 20px;
   font-weight: 650;
-  letter-spacing: -0.022em;
+  letter-spacing: -0.02em;
   line-height: 1.15;
   color: var(--text);
 }
 .qr-modal__subtitle {
-  margin-top: 5px;
+  margin-top: 4px;
   max-width: 62ch;
   color: var(--muted);
-  font-size: 12.75px;
+  font-size: 12.25px;
   line-height: 1.5;
 }
 .qr-modal__grid {
   display: grid;
-  grid-template-columns: 292px minmax(0, 1fr);
-  gap: 24px;
+  grid-template-columns: 252px minmax(0, 1fr);
+  gap: 18px;
   align-items: stretch;
 }
 .qr-modal__code-wrap {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
 }
 .qr-modal__code {
@@ -270,24 +302,24 @@
   place-items: center;
   width: 100%;
   aspect-ratio: 1;
-  padding: 16px;
-  border-radius: 22px;
+  padding: 12px;
+  border-radius: 12px;
   background: #ffffff;
-  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.26), inset 0 0 0 1px rgba(0, 0, 0, 0.05);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.24);
   overflow: hidden;
 }
 .qr-modal__code img {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  border-radius: 8px;
+  border-radius: 6px;
 }
 .qr-modal__state {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  padding: 16px;
+  padding: 14px;
   color: #3b3345;
   font-size: 12px;
   font-weight: 650;
@@ -308,16 +340,16 @@
 .qr-modal__info {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 11px;
   min-width: 0;
-  padding: 2px 0;
+  padding: 1px 0;
 }
 .qr-modal__app {
   display: flex;
   align-items: center;
-  gap: 11px;
-  padding: 10px 12px;
-  border-radius: 15px;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 9px;
   background: var(--input-bg);
   border: 1px solid var(--line);
 }
@@ -328,38 +360,38 @@
 }
 .qr-modal__app strong {
   font-family: var(--font-display);
-  font-size: 15.5px;
+  font-size: 14.5px;
   font-weight: 650;
   letter-spacing: -0.01em;
 }
 .qr-modal__app span {
-  font-size: 11.5px;
+  font-size: 11.25px;
   color: var(--muted);
 }
 .qr-modal__meta {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 .qr-modal__meta > div {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 14px;
+  gap: 12px;
 }
 .qr-modal__meta dt {
   flex-shrink: 0;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 11.25px;
   font-weight: 650;
 }
 .qr-modal__meta dd {
-  max-width: 290px;
+  max-width: 280px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text-2);
-  font-size: 12.25px;
+  font-size: 12px;
   font-weight: 700;
   text-align: right;
   font-variant-numeric: tabular-nums;
@@ -367,19 +399,19 @@
 .qr-modal__steps {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 13px 14px;
-  border-radius: 15px;
+  gap: 6px;
+  padding: 10px 11px;
+  border-radius: 9px;
   background: var(--accent-softer);
-  border: 1px solid rgba(var(--accent-rgb), 0.16);
+  border: 1px solid rgba(var(--accent-rgb), 0.18);
   list-style: none;
   counter-reset: qrstep;
 }
 .qr-modal__steps li {
   position: relative;
-  padding-left: 27px;
+  padding-left: 25px;
   color: var(--text-2);
-  font-size: 12.25px;
+  font-size: 12px;
   line-height: 1.45;
   counter-increment: qrstep;
 }
@@ -390,25 +422,25 @@
   top: 0;
   display: grid;
   place-items: center;
-  width: 19px;
-  height: 19px;
+  width: 18px;
+  height: 18px;
   border-radius: 999px;
   background: rgba(var(--accent-rgb), 0.16);
   color: var(--accent-strong);
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 800;
 }
 .qr-modal__actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 7px;
   margin-top: auto;
   padding-top: 2px;
 }
 
 @media (max-width: 1060px) {
   .qr-modal__grid {
-    grid-template-columns: 250px minmax(0, 1fr);
-    gap: 20px;
+    grid-template-columns: 220px minmax(0, 1fr);
+    gap: 16px;
   }
 }

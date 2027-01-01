@@ -151,8 +151,14 @@ pub struct UpdateInfo {
     pub portable: bool,
 }
 
+pub const DEFAULT_ACCENT: &str = "#e03a44";
+pub const COLOR_PROFILES: [&str; 9] = [
+    "original", "midnight", "amethyst", "rosewood", "ember", "forest", "abyss", "amber",
+    "creeper",
+];
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     pub start_with_windows: bool,
     pub start_minimized: bool,
@@ -163,6 +169,25 @@ pub struct Settings {
     pub check_interval_hours: u32,
     /// "dark" | "light" | "system"
     pub theme: String,
+    /// Perfil de color de las superficies (independiente del acento).
+    pub color_profile: String,
+    /// Color de acento en formato #rrggbb.
+    pub accent: String,
+    /// Brillo de las superficies, 60–140 (100 = original).
+    pub ui_brightness: u32,
+    /// Marco fino integrado con panel de contenido redondeado.
+    pub rounded_frame: bool,
+    /// Archivo de imagen de fondo dentro de la carpeta de datos (solo nombre).
+    pub bg_image: String,
+    pub bg_image_enabled: bool,
+    /// Brillo de la imagen de fondo, 20–150.
+    pub bg_image_brightness: u32,
+    /// Transparencia de las tarjetas sobre la imagen, 0–85.
+    pub bg_card_transparency: u32,
+    /// Difuminado de la imagen de fondo, 0–24 px.
+    pub bg_card_blur: u32,
+    /// Gatito animado de donación.
+    pub show_cat: bool,
     pub reduced_motion: bool,
     pub sidebar_collapsed: bool,
     /// "es" | "en" | "zh"
@@ -181,8 +206,18 @@ impl Default for Settings {
             notify_updates: true,
             notify_new_projects: true,
             auto_check: true,
-            check_interval_hours: 6,
+            check_interval_hours: 12,
             theme: "dark".to_string(),
+            color_profile: "original".to_string(),
+            accent: DEFAULT_ACCENT.to_string(),
+            ui_brightness: 100,
+            rounded_frame: true,
+            bg_image: String::new(),
+            bg_image_enabled: false,
+            bg_image_brightness: 100,
+            bg_card_transparency: 12,
+            bg_card_blur: 8,
+            show_cat: true,
             reduced_motion: false,
             sidebar_collapsed: false,
             locale: "es".to_string(),
@@ -192,12 +227,49 @@ impl Default for Settings {
     }
 }
 
+/// Normaliza un color hexadecimal (#rgb o #rrggbb). Devuelve None si no es válido.
+pub fn normalize_hex(value: &str) -> Option<String> {
+    let raw = value.trim().trim_start_matches('#');
+    let full = match raw.len() {
+        3 => raw.chars().flat_map(|c| [c, c]).collect::<String>(),
+        6 => raw.to_string(),
+        _ => return None,
+    };
+    if full.chars().all(|c| c.is_ascii_hexdigit()) {
+        Some(format!("#{}", full.to_ascii_lowercase()))
+    } else {
+        None
+    }
+}
+
+/// Deja solo un nombre de archivo seguro (sin rutas ni caracteres raros).
+pub fn sanitize_bg_filename(name: &str) -> String {
+    let trimmed = name.trim();
+    if trimmed.is_empty() || trimmed.len() > 64 {
+        return String::new();
+    }
+    if !trimmed.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')) {
+        return String::new();
+    }
+    if trimmed.contains("..") {
+        return String::new();
+    }
+    let ext_ok = ["png", "jpg", "jpeg", "webp", "gif", "bmp"]
+        .iter()
+        .any(|ext| trimmed.to_ascii_lowercase().ends_with(&format!(".{ext}")));
+    if ext_ok {
+        trimmed.to_string()
+    } else {
+        String::new()
+    }
+}
+
 impl Settings {
     /// Valida y normaliza valores antes de guardarlos o usarlos.
     pub fn sanitized(mut self) -> Self {
         const INTERVALS: [u32; 5] = [1, 3, 6, 12, 24];
         if !INTERVALS.contains(&self.check_interval_hours) {
-            self.check_interval_hours = 6;
+            self.check_interval_hours = 12;
         }
         if !matches!(self.theme.as_str(), "dark" | "light" | "system") {
             self.theme = "dark".to_string();
@@ -207,6 +279,18 @@ impl Settings {
         }
         if self.readme_lang.trim().is_empty() {
             self.readme_lang = "original".to_string();
+        }
+        if !COLOR_PROFILES.contains(&self.color_profile.as_str()) {
+            self.color_profile = "original".to_string();
+        }
+        self.accent = normalize_hex(&self.accent).unwrap_or_else(|| DEFAULT_ACCENT.to_string());
+        self.ui_brightness = self.ui_brightness.clamp(60, 140);
+        self.bg_image_brightness = self.bg_image_brightness.clamp(20, 150);
+        self.bg_card_transparency = self.bg_card_transparency.min(85);
+        self.bg_card_blur = self.bg_card_blur.min(24);
+        self.bg_image = sanitize_bg_filename(&self.bg_image);
+        if self.bg_image.is_empty() {
+            self.bg_image_enabled = false;
         }
         self
     }
@@ -248,6 +332,12 @@ pub struct Snapshot {
     pub updates: Vec<UpdateInfo>,
     pub langpacks: Vec<LangpackInfo>,
     pub autostart_enabled: bool,
+    /// Imagen de fondo personalizada como data URL (no se guarda dentro de settings.json).
+    #[serde(default)]
+    pub background_image: Option<String>,
+    /// Repositorios recién descubiertos que aún no se han anunciado en Inicio.
+    #[serde(default)]
+    pub pending_heroes: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -286,6 +376,12 @@ pub struct InstallOutcome {
     pub exe_path: Option<String>,
     pub message: String,
     pub elapsed_ms: u64,
+    /// La instalación usó el manifiesto `hovilden-update.json` del release.
+    #[serde(default)]
+    pub manifest_used: bool,
+    /// La versión detectada tras instalar coincide con la esperada.
+    #[serde(default)]
+    pub version_verified: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -307,10 +403,17 @@ pub struct ProgressEvent {
 #[serde(rename_all = "camelCase")]
 pub struct QrResult {
     pub data_url: String,
+    /// Contenido real del QR: página de descarga para APK o URL directa para el resto.
     pub url: String,
     pub asset_name: String,
     pub size: u64,
     pub version: String,
+    /// Matriz de módulos del QR (filas de '1' oscuro / '0' claro, sin zona de silencio)
+    /// para animar el propio código en la interfaz.
+    #[serde(default)]
+    pub modules: Vec<String>,
+    #[serde(default)]
+    pub module_count: usize,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -339,4 +442,92 @@ pub struct PersistedState {
     pub notified_projects: Vec<String>,
     #[serde(default)]
     pub installed: HashMap<String, InstalledApp>,
+    /// Repositorios ya contabilizados (base inicial o ya anunciados en Inicio).
+    #[serde(default)]
+    pub hero_seen: Vec<String>,
+    /// Repositorios nuevos pendientes de anunciar una única vez en Inicio.
+    #[serde(default)]
+    pub pending_heroes: Vec<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_old_json_keeps_new_defaults() {
+        let parsed: Settings = serde_json::from_str(r#"{"theme":"light","locale":"en"}"#).unwrap();
+        assert_eq!(parsed.theme, "light");
+        assert_eq!(parsed.color_profile, "original");
+        assert_eq!(parsed.accent, DEFAULT_ACCENT);
+        assert_eq!(parsed.ui_brightness, 100);
+        assert!(parsed.rounded_frame);
+        assert!(parsed.show_cat);
+        assert!(!parsed.bg_image_enabled);
+        assert_eq!(parsed.bg_card_transparency, 12);
+        assert_eq!(parsed.bg_card_blur, 8);
+        // El sondeo por defecto es cada 12 h (menos consultas a la API pública).
+        assert_eq!(parsed.check_interval_hours, 12);
+        let invalid = Settings { check_interval_hours: 5, ..Settings::default() }.sanitized();
+        assert_eq!(invalid.check_interval_hours, 12);
+    }
+
+    #[test]
+    fn settings_sanitized_clamps_and_validates() {
+        let next = Settings {
+            color_profile: "desconocido".into(),
+            accent: "naranja".into(),
+            ui_brightness: 999,
+            rounded_frame: false,
+            bg_image: "../evil.png".into(),
+            bg_image_enabled: true,
+            bg_image_brightness: 5,
+            bg_card_transparency: 300,
+            bg_card_blur: 99,
+            show_cat: true,
+            ..Settings::default()
+        }
+        .sanitized();
+        assert_eq!(next.color_profile, "original");
+        assert_eq!(next.accent, DEFAULT_ACCENT);
+        assert_eq!(next.ui_brightness, 140);
+        assert!(!next.rounded_frame);
+        assert_eq!(next.bg_image, "");
+        assert!(!next.bg_image_enabled);
+        assert_eq!(next.bg_image_brightness, 20);
+        assert_eq!(next.bg_card_transparency, 85);
+        assert_eq!(next.bg_card_blur, 24);
+
+        let ok = Settings {
+            color_profile: "abyss".into(),
+            accent: "#ABC".into(),
+            ui_brightness: 30,
+            bg_image: "background.png".into(),
+            bg_image_enabled: true,
+            bg_image_brightness: 150,
+            bg_card_transparency: 0,
+            bg_card_blur: 0,
+            ..Settings::default()
+        }
+        .sanitized();
+        assert_eq!(ok.color_profile, "abyss");
+        assert_eq!(ok.accent, "#aabbcc");
+        assert_eq!(ok.ui_brightness, 60);
+        assert_eq!(ok.bg_image, "background.png");
+        assert!(ok.bg_image_enabled);
+        assert_eq!(ok.bg_image_brightness, 150);
+    }
+
+    #[test]
+    fn hex_and_background_filename_validation() {
+        assert_eq!(normalize_hex("#FFAA22").as_deref(), Some("#ffaa22"));
+        assert_eq!(normalize_hex("abc").as_deref(), Some("#aabbcc"));
+        assert_eq!(normalize_hex("#12345"), None);
+        assert_eq!(normalize_hex("red"), None);
+        assert_eq!(sanitize_bg_filename("background.webp"), "background.webp");
+        assert_eq!(sanitize_bg_filename("mi foto.png"), "");
+        assert_eq!(sanitize_bg_filename("../fondo.png"), "");
+        assert_eq!(sanitize_bg_filename("fondo.exe"), "");
+        assert_eq!(sanitize_bg_filename("fondo.SVG"), "");
+    }
 }

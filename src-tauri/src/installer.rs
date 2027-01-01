@@ -6,13 +6,14 @@
 //! - Las URLs de descarga deben pertenecer a GitHub/Hovilden.
 //! - El hash SHA-256 se verifica cuando el release lo publica.
 
-use crate::catalog::{digest_sha256, parse_sha256sums, safe_filename};
+use crate::catalog::{digest_sha256, parse_sha256sums, safe_filename, version_gt};
 use crate::models::{AssetInfo, InstallOutcome, InstalledApp, ProgressEvent, ReleaseInfo};
-use crate::state::{now_unix, AppState, ActiveJob};
+use crate::state::{lock, now_unix, AppState, ActiveJob};
 use crate::system;
+use crate::updates;
 use base64::Engine;
 use qrcode::render::svg;
-use qrcode::{EcLevel, QrCode};
+use qrcode::{Color, EcLevel, QrCode};
 use reqwest::blocking::Client;
 use sha2::{Digest, Sha256};
 use std::fs::{self, File};
@@ -32,10 +33,55 @@ const MAX_ZIP_TOTAL_BYTES: u64 = 3 * 1024 * 1024 * 1024;
 // QR local
 // ---------------------------------------------------------------------------
 
-/// Genera un QR (SVG en data URL) completamente offline.
-pub fn make_qr_data_url(text: &str) -> Result<String, String> {
+pub const QR_LANDING_BASE: &str = "https://hovilden.github.io/SuitHov/qr.html";
+
+/// Resultado completo de generar un QR: SVG, contenido y matriz de módulos.
+#[derive(Clone, Debug)]
+pub struct QrPayload {
+    pub data_url: String,
+    pub modules: Vec<String>,
+    pub module_count: usize,
+    pub target_url: String,
+}
+
+/// URL que codifica el QR. Para APK apunta a la página de descarga de SuitHov
+/// (con botón grande y alternativas si el navegador móvil se atasca con la
+/// redirección de GitHub); para el resto de archivos, a la descarga directa.
+pub fn qr_target_url(kind: &str, download_url: &str, asset_name: &str, version: &str, size: u64) -> String {
+    if kind != "apk" {
+        return download_url.to_string();
+    }
+    match Url::parse(QR_LANDING_BASE) {
+        Ok(mut url) => {
+            url.query_pairs_mut()
+                .append_pair("u", download_url)
+                .append_pair("n", asset_name)
+                .append_pair("v", version)
+                .append_pair("s", &size.to_string());
+            url.to_string()
+        }
+        Err(_) => download_url.to_string(),
+    }
+}
+
+/// Genera el QR (SVG en data URL) y su matriz de módulos, todo offline.
+pub fn make_qr_payload(text: &str) -> Result<QrPayload, String> {
     let code = QrCode::with_error_correction_level(text.as_bytes(), EcLevel::M)
         .map_err(|e| format!("No se pudo generar el código QR: {e}"))?;
+    let width = code.width();
+    let colors = code.to_colors();
+    let mut modules = Vec::with_capacity(width);
+    for r in 0..width {
+        let mut row = String::with_capacity(width);
+        for c in 0..width {
+            let dark = colors
+                .get(r * width + c)
+                .map(|color| *color == Color::Dark)
+                .unwrap_or(false);
+            row.push(if dark { '1' } else { '0' });
+        }
+        modules.push(row);
+    }
     let image = code
         .render::<svg::Color>()
         .min_dimensions(380, 380)
@@ -44,7 +90,12 @@ pub fn make_qr_data_url(text: &str) -> Result<String, String> {
         .light_color(svg::Color("#ffffff"))
         .build();
     let encoded = base64::engine::general_purpose::STANDARD.encode(image.as_bytes());
-    Ok(format!("data:image/svg+xml;base64,{encoded}"))
+    Ok(QrPayload {
+        data_url: format!("data:image/svg+xml;base64,{encoded}"),
+        modules,
+        module_count: width,
+        target_url: text.to_string(),
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -342,12 +393,19 @@ fn run_powershell(script: &str) -> Result<i32, String> {
     }
 }
 
-/// Ejecuta el instalador en silencio y espera a que termine.
-pub fn run_installer(path: &Path, mode: InstallMode) -> Result<(), String> {
+/// Ejecuta el instalador en silencio y espera a que termine. Los argumentos
+/// del manifiesto solo se aplican a instaladores NSIS (por defecto `/S`); el
+/// resto de modos usa sus propios argumentos silenciosos.
+pub fn run_installer_with_args(path: &Path, mode: InstallMode, args: &[String]) -> Result<(), String> {
     match mode {
         InstallMode::Nsis => {
-            let status = std::process::Command::new(path)
-                .arg("/S")
+            let mut cmd = std::process::Command::new(path);
+            if args.is_empty() {
+                cmd.arg("/S");
+            } else {
+                cmd.args(args);
+            }
+            let status = cmd
                 .status()
                 .map_err(|e| format!("No se pudo ejecutar el instalador: {e}"))?;
             if status.success() {
@@ -591,10 +649,40 @@ impl Drop for JobReset<'_> {
     }
 }
 
-/// Descarga e instala un activo del catálogo (NSIS, MSI, MSIX o ZIP portable).
+/// Descarga el manifiesto `hovilden-update.json` del release si existe.
+/// Si falta, no es accesible o está mal formado se ignora y se usa el plan
+/// por defecto: el manifiesto es una mejora opcional, nunca un requisito.
+fn fetch_update_manifest(client: &Client, release: &ReleaseInfo) -> Option<updates::UpdateManifest> {
+    let manifest_asset = updates::manifest_asset(release)?;
+    let response = client
+        .get(&manifest_asset.download_url)
+        .timeout(Duration::from_secs(15))
+        .send()
+        .ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    response
+        .take((updates::MAX_MANIFEST_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    match updates::parse_update_manifest(&bytes) {
+        Ok(manifest) => Some(manifest),
+        Err(err) => {
+            eprintln!("[SuitHov] Manifiesto de actualización ignorado: {err}");
+            None
+        }
+    }
+}
+
+/// Descarga e instala (o actualiza) un activo del catálogo: NSIS, MSI, MSIX o
+/// ZIP portable. Si el release publica `hovilden-update.json`, se respetan el
+/// activo, hash, argumentos, cierre de procesos y relanzado indicados; al
+/// terminar se verifica la versión realmente instalada.
 pub fn execute_install(app: &AppHandle, state: &AppState, app_id: &str, asset_id: u64) -> Result<InstallOutcome, String> {
     let started = Instant::now();
-    let (entry, release, asset) = {
+    let (entry, release, requested_asset) = {
         let catalog = state.catalog.lock().unwrap_or_else(|e| e.into_inner());
         let Some((app, rel, asset)) = catalog.find_asset(app_id, asset_id) else {
             return Err("El activo ya no existe en el catálogo. Actualiza el catálogo e inténtalo de nuevo.".to_string());
@@ -604,15 +692,16 @@ pub fn execute_install(app: &AppHandle, state: &AppState, app_id: &str, asset_id
     if entry.is_launcher {
         return Err("SuitHov se actualiza desde la sección Novedades.".to_string());
     }
-    if !asset.installable {
-        return Err("Este archivo no se puede instalar automáticamente. Usa el código QR o la descarga externa.".to_string());
-    }
-    if !is_allowed_download_url(&asset.download_url) {
+    if !is_allowed_download_url(&requested_asset.download_url) {
         return Err("La URL del activo no pertenece a los releases oficiales de Hovilden.".to_string());
     }
-    let Some(mode) = install_mode_for_kind(&asset.kind) else {
-        return Err("Tipo de instalador no compatible.".to_string());
-    };
+
+    let client = download_client()?;
+    let launcher_version = app.package_info().version.to_string();
+    let manifest = fetch_update_manifest(&client, &release);
+    let plan = updates::resolve_plan(&release, manifest.as_ref(), &entry.id, &launcher_version, asset_id)?;
+    let asset = plan.asset.clone();
+    let mode = plan.mode;
 
     let cancel = Arc::new(AtomicBool::new(false));
     {
@@ -622,7 +711,7 @@ pub fn execute_install(app: &AppHandle, state: &AppState, app_id: &str, asset_id
         }
         *slot = Some(ActiveJob {
             app_id: entry.id.clone(),
-            asset_id,
+            asset_id: asset.id,
             cancel: cancel.clone(),
         });
     }
@@ -631,14 +720,16 @@ pub fn execute_install(app: &AppHandle, state: &AppState, app_id: &str, asset_id
     let filename = safe_filename(&asset.name);
     let job_dir = state
         .staging_dir
-        .join(format!("install-{}-{}-{}", entry.id, asset_id, now_unix()));
+        .join(format!("install-{}-{}-{}", entry.id, asset.id, now_unix()));
     let _ = fs::remove_dir_all(&job_dir);
     fs::create_dir_all(&job_dir).map_err(|e| format!("No se pudo preparar la carpeta temporal: {e}"))?;
     let guard = TempDirGuard::new(job_dir.clone());
     let file_path = job_dir.join(&filename);
 
-    let client = download_client()?;
-    let expected_hash = resolve_expected_hash(&client, &asset, &release);
+    let expected_hash = plan
+        .expected_sha256
+        .clone()
+        .or_else(|| resolve_expected_hash(&client, &asset, &release));
 
     emit_progress_public(
         app,
@@ -666,7 +757,23 @@ pub fn execute_install(app: &AppHandle, state: &AppState, app_id: &str, asset_id
     emit_progress_public(app, &entry.id, asset.id, &asset.name, "installing", bytes, bytes.max(asset.size), 0.0, installing_msg, false);
 
     let now = now_unix();
-    let (portable, exe_path, install_dir, uninstall_string, final_version, source) = match mode {
+    let previous = lock(&state.installed).get(&entry.id).cloned();
+
+    // Si la app está abierta, se cierra antes de reemplazarla (los instaladores
+    // NSIS/MSI no pueden sobrescribir un .exe en ejecución y los portables
+    // fallarían al renombrar la carpeta). Se relanza al finalizar si estaba
+    // abierta o si el manifiesto lo pide.
+    let closed = system::close_running_app(
+        previous.as_ref().and_then(|p| p.install_dir.as_deref()),
+        previous.as_ref().and_then(|p| p.exe_path.as_deref()),
+        &plan.close_processes,
+    );
+    let was_running = !closed.is_empty();
+    if was_running {
+        std::thread::sleep(Duration::from_millis(350));
+    }
+
+    let (portable, exe_path, install_dir, uninstall_string, final_version, source, version_verified) = match mode {
         InstallMode::PortableZip => {
             fs::create_dir_all(&state.portables_dir)
                 .map_err(|e| format!("No se pudo crear la carpeta de apps portátiles: {e}"))?;
@@ -700,22 +807,40 @@ pub fn execute_install(app: &AppHandle, state: &AppState, app_id: &str, asset_id
                 None,
                 release.version.clone(),
                 "portable".to_string(),
+                true,
             )
         }
         InstallMode::Nsis | InstallMode::Msi | InstallMode::Msix => {
-            run_installer(&file_path, mode)?;
+            run_installer_with_args(&file_path, mode, &plan.silent_args)?;
             let det = system::detect_installed(&[(
                 entry.id.clone(),
                 format!("{}|{}", entry.display_name, entry.name),
             )]);
             let d = det.into_iter().next();
+            let detected_version = d
+                .as_ref()
+                .map(|x| x.version.trim().trim_start_matches(['v', 'V']).to_string())
+                .filter(|v| !v.is_empty() && v != "0.0.0");
+            let (final_version, verified) = match detected_version {
+                Some(version) => {
+                    if version_gt(&release.version, &version) {
+                        return Err(format!(
+                            "El instalador terminó, pero la versión detectada sigue siendo {version} en lugar de {}. Cierra la aplicación e inténtalo de nuevo.",
+                            release.version
+                        ));
+                    }
+                    (version, true)
+                }
+                None => (release.version.clone(), false),
+            };
             (
                 false,
                 d.as_ref().and_then(|x| x.exe_path.clone()),
                 d.as_ref().and_then(|x| x.install_dir.clone()),
                 d.as_ref().and_then(|x| x.uninstall_string.clone()),
-                release.version.clone(),
+                final_version,
                 "launcher".to_string(),
+                verified,
             )
         }
     };
@@ -738,13 +863,38 @@ pub fn execute_install(app: &AppHandle, state: &AppState, app_id: &str, asset_id
     drop(guard);
     let leftover = job_dir.exists();
     let elapsed_ms = started.elapsed().as_millis() as u64;
+
+    // Relanzar la app actualizada si estaba abierta o el manifiesto lo pide.
+    let mut relaunched = false;
+    if was_running || plan.relaunch {
+        if let Some(exe) = exe_path.as_deref() {
+            if Path::new(exe).is_file() {
+                relaunched = std::process::Command::new(exe).spawn().is_ok();
+            }
+        }
+    }
+
     emit_progress_public(app, &entry.id, asset.id, &asset.name, "done", bytes, bytes.max(asset.size), 0.0, "Instalación completada", false);
 
-    let mut message = if portable {
-        format!("{} {} instalado en modo portátil.", entry.display_name, final_version)
+    let action = if previous.is_some() && version_gt(&final_version, &previous.as_ref().map(|p| p.version.clone()).unwrap_or_default()) {
+        "actualizado"
     } else {
-        format!("{} {} instalado correctamente.", entry.display_name, final_version)
+        "instalado"
     };
+    let mut message = if portable {
+        format!("{} {} {action} en modo portátil.", entry.display_name, final_version)
+    } else {
+        format!("{} {} {action} correctamente.", entry.display_name, final_version)
+    };
+    if plan.used_manifest {
+        message.push_str(" Plan de actualización aplicado desde hovilden-update.json.");
+    }
+    if version_verified && !portable {
+        message.push_str(" Versión instalada verificada.");
+    }
+    if relaunched {
+        message.push_str(" Aplicación relanzada.");
+    }
     if leftover {
         message.push_str(" Nota: Windows mantiene ocupado el instalador temporal; se eliminará al reiniciar SuitHov.");
     }
@@ -758,6 +908,8 @@ pub fn execute_install(app: &AppHandle, state: &AppState, app_id: &str, asset_id
         exe_path,
         message,
         elapsed_ms,
+        manifest_used: plan.used_manifest,
+        version_verified,
     })
 }
 
@@ -777,17 +929,34 @@ mod tests {
     use super::*;
 
     #[test]
-    fn generates_qr_offline() {
-        let url = "https://github.com/Hovilden/MoHov/releases/download/v1.1.8/MoHov-android.apk";
-        let data = make_qr_data_url(url).unwrap();
-        assert!(data.starts_with("data:image/svg+xml;base64,"));
+    fn qr_payload_uses_landing_page_for_apk_and_exposes_real_modules() {
+        let direct = "https://github.com/Hovilden/MoHov/releases/download/v1.1.8/MoHov-android.apk";
+        let landing = qr_target_url("apk", direct, "MoHov-android.apk", "1.1.8", 707026);
+        assert!(landing.starts_with("https://hovilden.github.io/SuitHov/qr.html?"));
+        assert!(landing.contains("u=https%3A%2F%2Fgithub.com%2FHovilden%2FMoHov"));
+        assert!(landing.contains("n=MoHov-android.apk"));
+        assert!(landing.contains("v=1.1.8"));
+        assert!(landing.contains("s=707026"));
+        assert_eq!(
+            qr_target_url("portable_zip", direct, "x.zip", "1.0.0", 10),
+            direct,
+            "los tipos que no son APK mantienen la descarga directa"
+        );
+
+        let payload = make_qr_payload(&landing).unwrap();
+        assert_eq!(payload.target_url, landing);
+        assert!(payload.data_url.starts_with("data:image/svg+xml;base64,"));
+        assert_eq!(payload.modules.len(), payload.module_count);
+        assert!(payload.modules.iter().all(|row| row.len() == payload.module_count));
+        assert!(payload.modules.iter().any(|row| row.contains('1')));
+        // Esquina superior izquierda del patrón localizador: 7 módulos oscuros.
+        let top: String = payload.modules[0].chars().take(7).collect();
+        assert_eq!(top, "1111111");
+        // El SVG sigue siendo válido.
         let decoded = base64::engine::general_purpose::STANDARD
-            .decode(data.trim_start_matches("data:image/svg+xml;base64,"))
+            .decode(payload.data_url.trim_start_matches("data:image/svg+xml;base64,"))
             .unwrap();
-        let svg = String::from_utf8(decoded).unwrap();
-        assert!(svg.contains("<svg"));
-        assert!(svg.contains("path") || svg.contains("rect"));
-        assert!(make_qr_data_url("x").is_ok());
+        assert!(String::from_utf8(decoded).unwrap().contains("<svg"));
     }
 
     #[test]

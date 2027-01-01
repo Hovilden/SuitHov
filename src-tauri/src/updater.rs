@@ -145,6 +145,8 @@ pub fn execute_launcher_update(app: &AppHandle, state: &AppState, asset_id: u64)
         exe_path: None,
         message: "SuitHov se reiniciará para completar la actualización.".to_string(),
         elapsed_ms,
+        manifest_used: false,
+        version_verified: false,
     })
 }
 
@@ -269,7 +271,15 @@ mod tests {
 
     #[test]
     fn version_guard_works() {
-        assert!(version_gt("0.2.0", current_version()));
-        assert!(!version_gt(current_version(), current_version()));
+        let current = current_version();
+        let mut parts = current.split('.');
+        let major: u64 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+        let minor: u64 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+        let patch: u64 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+        let next = format!("{}.{}.{}", major, minor + 1, patch);
+        assert!(version_gt(&next, current));
+        assert!(!version_gt(current, current));
+        // La comparación ignora ceros finales (1.2 == 1.2.0).
+        assert!(!version_gt("1.2.0", "1.2"));
     }
 }

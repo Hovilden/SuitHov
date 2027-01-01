@@ -34,6 +34,9 @@ export const backend = {
   refreshCatalog: (force: boolean) => invoke<RefreshResult>("refresh_catalog", { force }),
   saveSettings: (settings: Settings) => invoke<Settings>("save_settings", { settings }),
   getSnapshot: () => invoke<Snapshot>("get_snapshot"),
+  setBackgroundImage: (dataUrl: string) => invoke<Snapshot>("set_background_image", { dataUrl }),
+  clearBackgroundImage: () => invoke<Snapshot>("clear_background_image"),
+  acknowledgeNewRepo: (appId: string) => invoke<Snapshot>("acknowledge_new_repo", { appId }),
   translateReadme: (appId: string, targetLang: string) =>
     invoke<TranslationResult>("translate_readme", { appId, targetLang }),
   generateQr: (appId: string, assetId: number) => invoke<QrResult>("generate_qr", { appId, assetId }),

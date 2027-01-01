@@ -99,12 +99,33 @@ export interface Settings {
   autoCheck: boolean;
   checkIntervalHours: number;
   theme: "dark" | "light" | "system" | string;
+  colorProfile: ColorProfile | string;
+  accent: string;
+  uiBrightness: number;
+  roundedFrame: boolean;
+  bgImage: string;
+  bgImageEnabled: boolean;
+  bgImageBrightness: number;
+  bgCardTransparency: number;
+  bgCardBlur: number;
+  showCat: boolean;
   reducedMotion: boolean;
   sidebarCollapsed: boolean;
   locale: "es" | "en" | "zh" | string;
   readmeLang: string;
   firstRunDone: boolean;
 }
+
+export type ColorProfile =
+  | "original"
+  | "midnight"
+  | "amethyst"
+  | "rosewood"
+  | "ember"
+  | "forest"
+  | "abyss"
+  | "amber"
+  | "creeper";
 
 export interface LangpackInfo {
   code: string;
@@ -123,6 +144,9 @@ export interface Snapshot {
   updates: UpdateInfo[];
   langpacks: LangpackInfo[];
   autostartEnabled: boolean;
+  backgroundImage?: string | null;
+  /** Repositorios recién descubiertos pendientes de anunciar una sola vez en Inicio. */
+  pendingHeroes?: string[];
 }
 
 export interface Bootstrap {
@@ -155,6 +179,8 @@ export interface InstallOutcome {
   exePath: string | null;
   message: string;
   elapsedMs: number;
+  manifestUsed?: boolean;
+  versionVerified?: boolean;
 }
 
 export interface ProgressEvent {
@@ -172,10 +198,14 @@ export interface ProgressEvent {
 
 export interface QrResult {
   dataUrl: string;
+  /** Contenido real del QR: página de descarga para APK o URL directa para el resto. */
   url: string;
   assetName: string;
   size: number;
   version: string;
+  /** Filas de módulos '1'/'0' del QR real, sin zona de silencio. */
+  modules: string[];
+  moduleCount: number;
 }
 
 export interface StorageInfo {

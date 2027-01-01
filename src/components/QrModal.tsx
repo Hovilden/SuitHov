@@ -5,7 +5,9 @@ import type { QrResult } from "../lib/types";
 import { useApp } from "../context/AppContext";
 import { useI18n } from "../lib/i18n";
 import { formatBytes } from "../lib/logic";
+import { isReducedMotion } from "../lib/qrIntro";
 import { AppIcon } from "./AppIcon";
+import { QrIntro } from "./QrIntro";
 
 export function QrModal() {
   const { t, locale } = useI18n();
@@ -14,6 +16,10 @@ export function QrModal() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState(false);
+  // Cada QR recién generado reproduce una breve introducción (módulos que se
+  // ensamblan, haz de escaneo y estallido) antes de dejar ver el código real.
+  const [introActive, setIntroActive] = useState(false);
+  const [introKey, setIntroKey] = useState(0);
   const closeRef = useRef<HTMLButtonElement>(null);
   const copyTimer = useRef<number | null>(null);
 
@@ -23,6 +29,7 @@ export function QrModal() {
     setResult(null);
     setError(null);
     setCopied(false);
+    setIntroActive(false);
     if (!target) return;
     let alive = true;
     setLoading(true);
@@ -30,7 +37,13 @@ export function QrModal() {
     backend
       .generateQr(target.appId, target.assetId)
       .then((res) => {
-        if (alive) setResult(res);
+        if (!alive) return;
+        setResult(res);
+        // La introducción se omite con «Reducir movimiento» o preferencia del sistema.
+        if (!isReducedMotion()) {
+          setIntroKey((k) => k + 1);
+          setIntroActive(true);
+        }
       })
       .catch((err) => {
         if (alive) setError(String(err));
@@ -85,7 +98,12 @@ export function QrModal() {
         if (e.target === e.currentTarget) closeQr();
       }}
     >
-      <div className={`modal qr-modal ${isApk ? "qr-modal--apk" : ""}`} role="dialog" aria-modal="true" aria-labelledby="qr-title">
+      <div
+        className={`modal qr-modal ${isApk ? "qr-modal--apk" : ""}`}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="qr-title"
+      >
         <button ref={closeRef} type="button" className="modal__close" onClick={closeQr} aria-label={t("common.close")}>
           <X size={18} />
         </button>
@@ -115,7 +133,26 @@ export function QrModal() {
                   <span>{t("qr.error", { error })}</span>
                 </div>
               )}
-              {!loading && result && <img src={result.dataUrl} alt={`QR: ${result.url}`} width={260} height={260} draggable={false} />}
+              {!loading && result && (
+                <>
+                  <img
+                    className="qr-modal__code-img"
+                    src={result.dataUrl}
+                    alt={`QR: ${result.url}`}
+                    width={260}
+                    height={260}
+                    draggable={false}
+                  />
+                  {introActive && (
+                    <QrIntro
+                      key={introKey}
+                      modules={result.modules ?? []}
+                      moduleCount={result.moduleCount}
+                      onDone={() => setIntroActive(false)}
+                    />
+                  )}
+                </>
+              )}
             </div>
             <span className="qr-modal__offline">
               <ShieldCheck size={14} />

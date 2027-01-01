@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { AppCard } from "./AppCard";
+import { AppIcon } from "./AppIcon";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { Segmented, Toggle } from "./Controls";
 import type { AppEntry } from "../lib/types";
@@ -65,14 +66,25 @@ afterEach(() => {
 });
 
 describe("AppCard", () => {
-  it("muestra nombre, descripción (para la expansión) y plataformas", () => {
-    render(<AppCard app={sampleApp} onOpen={() => {}} />);
+  it("muestra nombre y plataformas, y abre la descripción en un panel flotante sin expandir la tarjeta", () => {
+    const { container } = render(<AppCard app={sampleApp} onOpen={() => {}} />);
+    const card = screen.getByRole("button", { name: /MoHov/ });
     expect(screen.getByText("MoHov")).toBeInTheDocument();
-    expect(screen.getByText(sampleApp.description)).toBeInTheDocument();
     expect(screen.getByText("Windows")).toBeInTheDocument();
     expect(screen.getByText("Android")).toBeInTheDocument();
-    expect(screen.getByText("v1.1.8")).toBeInTheDocument();
+    expect(screen.getAllByText("v1.1.8").length).toBeGreaterThan(0);
+    // La descripción no forma parte de la tarjeta (no altera la rejilla).
+    expect(screen.queryByText(sampleApp.description)).toBeNull();
+    const heightBefore = container.querySelector(".app-card")!.className;
+
+    fireEvent.mouseEnter(card);
+    const float = screen.getByText(sampleApp.description).closest(".app-card__float");
+    expect(float).not.toBeNull();
+    // El panel vive en un portal sobre document.body, fuera de la tarjeta.
+    expect(float!.parentElement).toBe(document.body);
     expect(screen.getByText("Ver ficha completa")).toBeInTheDocument();
+    expect(container.querySelector(".app-card")!.className).toBe(heightBefore);
+    expect(card.getAttribute("aria-expanded")).toBe("true");
   });
 
   it("abre la ficha al hacer clic y con Enter/Espacio", () => {
@@ -103,6 +115,44 @@ describe("AppCard", () => {
     expect(screen.getByText("Próximamente")).toBeInTheDocument();
     expect(screen.getByText("Sin releases todavía")).toBeInTheDocument();
     expect(screen.getByText("Código fuente")).toBeInTheDocument();
+  });
+});
+
+describe("AppIcon", () => {
+  const withIcon = { ...sampleApp, iconUrl: "https://raw.githubusercontent.com/Hovilden/AudioH/main/icon.png" };
+
+  it("con icono remoto no pinta el monograma detrás (aunque el PNG sea transparente)", () => {
+    const { container } = render(<AppIcon app={withIcon} size={56} />);
+    const root = container.querySelector(".app-icon")!;
+    expect(root).toHaveClass("app-icon--image");
+    expect(container.querySelector(".app-icon__img")).not.toBeNull();
+    expect(container.querySelector(".app-icon__mono")).toBeNull();
+  });
+
+  it("sin icono usa el monograma como respaldo real", () => {
+    const { container } = render(<AppIcon app={{ ...sampleApp, iconUrl: null }} size={56} />);
+    const root = container.querySelector(".app-icon")!;
+    expect(root).toHaveClass("app-icon--glyph");
+    expect(container.querySelector(".app-icon__img")).toBeNull();
+    expect(container.querySelector(".app-icon__mono")?.textContent).toBe("MH");
+  });
+
+  it("si el icono falla aparece el monograma y se quita la imagen rota", () => {
+    const { container } = render(<AppIcon app={withIcon} size={56} />);
+    const img = container.querySelector(".app-icon__img")!;
+    fireEvent.load(img);
+    expect(container.querySelector(".app-icon__img")).toHaveClass("is-loaded");
+    fireEvent.error(img);
+    expect(container.querySelector(".app-icon__img")).toBeNull();
+    expect(container.querySelector(".app-icon__mono")).not.toBeNull();
+    expect(container.querySelector(".app-icon")).toHaveClass("app-icon--glyph");
+  });
+
+  it("SuitHov usa su propia marca como icono", () => {
+    const { container } = render(<AppIcon app={{ ...sampleApp, id: "suithov", displayName: "SuitHov", iconUrl: null }} size={48} />);
+    const img = container.querySelector<HTMLImageElement>(".app-icon__img")!;
+    expect(img.getAttribute("src")).toBe("/suithov-mark.svg");
+    expect(container.querySelector(".app-icon__mono")).toBeNull();
   });
 });
 

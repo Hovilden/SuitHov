@@ -216,6 +216,170 @@ fn resolve_exe_path(display_icon: &str, install_location: &str, display_name: &s
     pick_best_exe(&names, display_name).map(|n| dir.join(n).to_string_lossy().to_string())
 }
 
+/// Lee la versión de recurso (`FileVersion`) de un ejecutable en Windows.
+/// Sirve de respaldo cuando el Registro no tiene `DisplayVersion` o está
+/// desactualizado tras una actualización.
+#[cfg(windows)]
+pub fn file_version(path: &str) -> Option<String> {
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
+    };
+    let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut handle: u32 = 0;
+    let size = unsafe { GetFileVersionInfoSizeW(wide.as_ptr(), &mut handle) };
+    if size == 0 {
+        return None;
+    }
+    let mut buffer = vec![0u8; size as usize];
+    let ok = unsafe { GetFileVersionInfoW(wide.as_ptr(), 0, size, buffer.as_mut_ptr() as *mut _) };
+    if ok == 0 {
+        return None;
+    }
+    let sub: Vec<u16> = "\\".encode_utf16().chain(std::iter::once(0)).collect();
+    let mut info: *mut std::ffi::c_void = std::ptr::null_mut();
+    let mut len: u32 = 0;
+    let ok = unsafe { VerQueryValueW(buffer.as_ptr() as *const _, sub.as_ptr(), &mut info, &mut len) };
+    if ok == 0 || info.is_null() || len < 16 {
+        return None;
+    }
+    let words = info as *const u32;
+    let signature = unsafe { *words };
+    if signature != 0xFEEF_04BD {
+        return None;
+    }
+    let ms = unsafe { *words.add(2) };
+    let ls = unsafe { *words.add(3) };
+    Some(format!("{}.{}.{}.{}", ms >> 16, ms & 0xFFFF, ls >> 16, ls & 0xFFFF))
+}
+
+#[cfg(not(windows))]
+pub fn file_version(_path: &str) -> Option<String> {
+    None
+}
+
+/// Elige la versión más alta entre la del Registro y la del ejecutable.
+pub fn best_version(registry_version: &str, exe_path: Option<&str>) -> String {
+    let mut version = registry_version.trim().trim_start_matches(['v', 'V']).to_string();
+    if let Some(exe) = exe_path {
+        if let Some(from_exe) = file_version(exe) {
+            if version.is_empty()
+                || version == "0.0.0"
+                || crate::catalog::compare_versions(&from_exe, &version) == std::cmp::Ordering::Greater
+            {
+                version = from_exe;
+            }
+        }
+    }
+    version
+}
+
+/// Cierra las instancias en ejecución de una app antes de actualizarla.
+///
+/// Solo se cierran procesos cuyo ejecutable esté dentro de `install_dir`, sea
+/// exactamente `exe_path` o coincida con alguno de los nombres indicados por
+/// el manifiesto (`close_processes`). Nunca se cierra SuitHov ni procesos del
+/// sistema. Devuelve los nombres de los procesos cerrados.
+#[cfg(windows)]
+pub fn close_running_app(install_dir: Option<&str>, exe_path: Option<&str>, names: &[String]) -> Vec<String> {
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+    };
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
+        PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
+    };
+
+    const SYNCHRONIZE_ACCESS: u32 = 0x0010_0000;
+    let current_pid = std::process::id();
+    let dir_prefix = install_dir
+        .map(|d| format!("{}\\", d.trim_end_matches(['\\', '/']).to_ascii_lowercase()));
+    let exe_lower = exe_path.map(|e| e.trim_matches('"').to_ascii_lowercase());
+    let name_set: Vec<String> = names
+        .iter()
+        .map(|n| n.trim().to_ascii_lowercase())
+        .filter(|n| !n.is_empty() && n != "suithov.exe")
+        .collect();
+    if dir_prefix.is_none() && exe_lower.is_none() && name_set.is_empty() {
+        return Vec::new();
+    }
+
+    let mut closed: Vec<String> = Vec::new();
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snapshot == INVALID_HANDLE_VALUE {
+            return closed;
+        }
+        let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+        entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        if Process32FirstW(snapshot, &mut entry) != 0 {
+            loop {
+                let pid = entry.th32ProcessID;
+                if pid != 0 && pid != current_pid {
+                    let name_len = entry
+                        .szExeFile
+                        .iter()
+                        .position(|c| *c == 0)
+                        .unwrap_or(entry.szExeFile.len());
+                    let exe_name = String::from_utf16_lossy(&entry.szExeFile[..name_len]);
+                    let exe_lower_name = exe_name.to_ascii_lowercase();
+                    if exe_lower_name != "suithov.exe" {
+                        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+                        if !handle.is_null() {
+                            let mut buf = [0u16; 1024];
+                            let mut size = buf.len() as u32;
+                            let path_ok = QueryFullProcessImageNameW(handle, 0, buf.as_mut_ptr(), &mut size);
+                            let path = if path_ok != 0 {
+                                Some(String::from_utf16_lossy(&buf[..size as usize]).to_ascii_lowercase())
+                            } else {
+                                None
+                            };
+                            CloseHandle(handle);
+                            let mut matched = name_set.contains(&exe_lower_name);
+                            if let Some(p) = path.as_deref() {
+                                if let Some(prefix) = &dir_prefix {
+                                    if p.starts_with(prefix) {
+                                        matched = true;
+                                    }
+                                }
+                                if let Some(exe) = &exe_lower {
+                                    if p == exe {
+                                        matched = true;
+                                    }
+                                }
+                            }
+                            if matched {
+                                let kill = OpenProcess(
+                                    PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE_ACCESS,
+                                    0,
+                                    pid,
+                                );
+                                if !kill.is_null() {
+                                    if TerminateProcess(kill, 0) != 0 {
+                                        let _ = WaitForSingleObject(kill, 3000);
+                                        closed.push(exe_name.clone());
+                                    }
+                                    CloseHandle(kill);
+                                }
+                            }
+                        }
+                    }
+                }
+                if Process32NextW(snapshot, &mut entry) == 0 {
+                    break;
+                }
+            }
+        }
+        CloseHandle(snapshot);
+    }
+    closed
+}
+
+#[cfg(not(windows))]
+pub fn close_running_app(_install_dir: Option<&str>, _exe_path: Option<&str>, _names: &[String]) -> Vec<String> {
+    Vec::new()
+}
+
 #[cfg(windows)]
 fn registry_candidates() -> Vec<DetectedApp> {
     use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
@@ -236,8 +400,7 @@ fn registry_candidates() -> Vec<DetectedApp> {
             if display_name.trim().is_empty() {
                 continue;
             }
-            let version: String = key.get_value("DisplayVersion").unwrap_or_default();
-            let publisher: String = key.get_value("Publisher").unwrap_or_default();
+            let registry_version: String = key.get_value("DisplayVersion").unwrap_or_default();
             let display_icon: String = key.get_value("DisplayIcon").unwrap_or_default();
             let install_location: String = key.get_value("InstallLocation").unwrap_or_default();
             let uninstall_string: String = key.get_value("UninstallString").unwrap_or_default();
@@ -245,12 +408,13 @@ fn registry_candidates() -> Vec<DetectedApp> {
             if system_component == 1 {
                 continue;
             }
-            let _ = publisher;
+            let exe_path = resolve_exe_path(&display_icon, &install_location, display_name.trim());
+            let version = best_version(&registry_version, exe_path.as_deref());
             out.push(DetectedApp {
                 app_id: String::new(),
                 display_name: display_name.trim().to_string(),
-                version: version.trim().trim_start_matches(['v', 'V']).to_string(),
-                exe_path: resolve_exe_path(&display_icon, &install_location, display_name.trim()),
+                version,
+                exe_path,
                 install_dir: if install_location.trim().is_empty() {
                     None
                 } else {

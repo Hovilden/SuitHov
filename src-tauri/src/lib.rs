@@ -7,6 +7,7 @@ mod state;
 mod system;
 mod translations;
 mod tray;
+mod updates;
 mod updater;
 
 use crate::state::{lock, now_unix, AppState};
@@ -34,7 +35,12 @@ fn spawn_background_worker(app: tauri::AppHandle) {
             let interval_secs = settings.check_interval_hours as u64 * 3600;
             let due = now.saturating_sub(checked_at) >= interval_secs;
             let last_failed = state.last_refresh_failed.load(Ordering::SeqCst);
+            let rate_reset_pending = lock(&state.catalog)
+                .rate_reset
+                .map(|reset| now < reset)
+                .unwrap_or(false);
             let retry_due = last_failed
+                && !rate_reset_pending
                 && lock(&state.last_live_attempt)
                     .map(|t| t.elapsed() >= Duration::from_secs(1800))
                     .unwrap_or(false);
@@ -68,6 +74,9 @@ pub fn run() {
             commands::refresh_catalog,
             commands::save_settings,
             commands::get_snapshot,
+            commands::set_background_image,
+            commands::clear_background_image,
+            commands::acknowledge_new_repo,
             commands::translate_readme,
             commands::generate_qr,
             commands::install_app,

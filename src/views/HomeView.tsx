@@ -13,6 +13,7 @@ import {
   Sparkles,
   Terminal,
   Monitor,
+  X,
 } from "@keyline-icons/react";
 import type { ComponentType } from "react";
 import { AppCard } from "../components/AppCard";
@@ -48,6 +49,8 @@ export function HomeView() {
     installed,
     updates,
     launcherUpdate,
+    pendingHeroes,
+    acknowledgeNewRepo,
     navigate,
     installApp,
     activeJob,
@@ -57,7 +60,10 @@ export function HomeView() {
     firstRunDismiss,
   } = useApp();
 
-  const featured = apps.find((a) => a.releases.length > 0) ?? apps[0] ?? null;
+  // El héroe «Nuevo en Hovilden» solo aparece cuando el catálogo descubre un
+  // repositorio nuevo que aún no se ha anunciado, y desaparece para siempre
+  // en cuanto se cierra o se abre su ficha/instalación.
+  const featured = pendingHeroes.map((id) => apps.find((a) => a.id === id)).find((a) => Boolean(a)) ?? null;
   const latest = featured ? latestRelease(featured) : null;
   const installedApp = featured ? installedFor(installed, featured.id) : null;
   const update = featured ? updateFor(updates, featured.id) : null;
@@ -122,6 +128,16 @@ export function HomeView() {
     }
   }
 
+  const dismissHero = () => {
+    if (featured) void acknowledgeNewRepo(featured.id);
+  };
+  const openDetail = () => {
+    if (!featured) return;
+    const id = featured.id;
+    dismissHero();
+    navigate({ name: "detail", appId: id });
+  };
+
   return (
     <div className="view home-view">
       {settings && !settings.firstRunDone && (
@@ -144,102 +160,96 @@ export function HomeView() {
         </section>
       )}
 
-      {featured && latest ? (
-        <section className="hero" aria-labelledby="hero-title">
-          <div className="hero__backdrop" aria-hidden="true">
-            <span className="hero__arc hero__arc--one" />
-            <span className="hero__arc hero__arc--two" />
-            <span className="hero__glow" />
+      {featured && (
+        <section className="hero hero--new" aria-labelledby="hero-title">
+          <button type="button" className="hero__close" onClick={dismissHero} aria-label={t("common.close")} title={t("common.close")}>
+            <X size={16} />
+          </button>
+          <div className="hero__icon">
+            <AppIcon app={featured} size={68} eager />
           </div>
           <div className="hero__content">
-            <span className="hero__eyebrow">
-              <Sparkles size={14} />
-              {t("home.eyebrow")}
-            </span>
+            <div className="hero__topline">
+              <span className="hero__eyebrow">
+                <Sparkles size={12} />
+                {t("home.hero.newRepo")}
+              </span>
+              {latest && (
+                <>
+                  <span className="hero__version">v{latest.version}</span>
+                  {latest.publishedAt && (
+                    <span className="hero__when">
+                      {t("home.updated", {
+                        time: formatEpochRelative(Math.floor(new Date(latest.publishedAt).getTime() / 1000), locale, t),
+                      })}
+                    </span>
+                  )}
+                </>
+              )}
+              {!latest && <span className="chip chip--soon">{t("card.soon")}</span>}
+              {installedApp && !update && (
+                <span className="hero__status">
+                  <span className="status-dot status-dot--ok" />
+                  {t("home.installedStatus", { version: installedApp.version })}
+                </span>
+              )}
+              {update && (
+                <span className="hero__status">
+                  <span className="status-dot status-dot--warn" />
+                  {t("home.updateStatus", { version: update.latestVersion })}
+                </span>
+              )}
+            </div>
             <div className="hero__title-row">
               <h2 id="hero-title" className="hero__title">
                 {featured.displayName}
               </h2>
-              <span className="hero__version">v{latest.version}</span>
             </div>
             <p className="hero__lead">{featured.description}</p>
             <div className="hero__meta">
               <span className={`platform-tag platform-tag--${featured.platforms[0] ?? "other"}`}>
-                <PlatformIcon platform={featured.platforms[0] ?? "other"} size={14} />
+                <PlatformIcon platform={featured.platforms[0] ?? "other"} size={13} />
                 {t(categoryKey(featured.category))}
               </span>
               {featured.platforms.map((platform) => (
                 <span key={platform} className="hero__platform">
-                  <PlatformIcon platform={platform} size={14} />
+                  <PlatformIcon platform={platform} size={13} />
                   {t(`platform.${platform}`)}
                 </span>
               ))}
-              {latest.publishedAt && (
-                <span className="hero__when">
-                  {t("home.updated", { time: formatEpochRelative(Math.floor(new Date(latest.publishedAt).getTime() / 1000), locale, t) })}
-                </span>
-              )}
             </div>
+          </div>
+          <div className="hero__side">
             <div className="hero__actions">
-              <button type="button" className="btn btn--primary btn--lg" onClick={primaryAction} disabled={primaryDisabled}>
-                <PrimaryIcon size={17} />
+              <button
+                type="button"
+                className="btn btn--primary"
+                onClick={() => {
+                  const action = primaryAction;
+                  dismissHero();
+                  action();
+                }}
+                disabled={primaryDisabled}
+              >
+                <PrimaryIcon size={15} />
                 {primaryLabel}
               </button>
-              <button type="button" className="btn btn--hero-ghost btn--lg" onClick={() => navigate({ name: "detail", appId: featured.id })}>
+              <button type="button" className="btn btn--ghost" onClick={openDetail}>
                 {t("home.hero.view")}
-                <ChevronRight size={16} />
+                <ChevronRight size={15} />
               </button>
-            </div>
-            {installedApp && !update && (
-              <span className="hero__status">
-                <span className="status-dot status-dot--ok" />
-                {t("home.installedStatus", { version: installedApp.version })}
-              </span>
-            )}
-            {update && (
-              <span className="hero__status">
-                <span className="status-dot status-dot--warn" />
-                {t("home.updateStatus", { version: update.latestVersion })}
-              </span>
-            )}
-          </div>
-          <div className="hero__art" aria-hidden="true">
-            <div className="hero__art-ring hero__art-ring--outer" />
-            <div className="hero__art-ring hero__art-ring--inner" />
-            <div className="hero__icon-wrap">
-              <AppIcon app={featured} size={264} eager />
-            </div>
-            <span className="hero__spark hero__spark--a" />
-            <span className="hero__spark hero__spark--b" />
-            <span className="hero__spark hero__spark--c" />
-          </div>
-          {apk && !update && !installedApp && (
-            <button
-              type="button"
-              className="hero__qr"
-              onClick={() => openQr(featured.id, apk.id)}
-              title={t("detail.qr")}
-              aria-label={t("detail.qr")}
-            >
-              <QrCode size={16} />
-              <span>APK</span>
-            </button>
-          )}
-        </section>
-      ) : (
-        <section className="hero hero--empty">
-          <div className="hero__content">
-            <span className="hero__eyebrow">
-              <Sparkles size={14} />
-              {t("home.eyebrow")}
-            </span>
-            <h2 className="hero__title">{t("home.empty.title")}</h2>
-            <p className="hero__lead">{t("home.empty.text")}</p>
-            <div className="hero__actions">
-              <button type="button" className="btn btn--primary btn--lg" onClick={() => void openExternal("https://github.com/Hovilden")}>
-                <CodeXml size={17} />
-                {t("about.links.github")}
-              </button>
+              {apk && !update && !installedApp && (
+                <button
+                  type="button"
+                  className="btn btn--ghost hero__qr"
+                  onClick={() => openQr(featured.id, apk.id)}
+                  title={t("detail.qr")}
+                  aria-label={t("detail.qr")}
+                >
+                  <QrCode size={15} />
+                  <span>APK</span>
+                </button>
+              )}
             </div>
           </div>
         </section>

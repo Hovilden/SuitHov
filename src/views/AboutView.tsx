@@ -20,8 +20,7 @@ export function AboutView() {
   return (
     <div className="view about-view">
       <section className="about-hero">
-        <div className="about-hero__glow" aria-hidden="true" />
-        <img className="about-hero__logo" src="/suithov-mark.svg" alt="" width={108} height={108} draggable={false} />
+        <img className="about-hero__logo" src="/suithov-mark.svg" alt="" width={76} height={76} draggable={false} />
         <div className="about-hero__main">
           <div className="about-hero__title-row">
             <h2>SuitHov</h2>

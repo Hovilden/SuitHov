@@ -10,6 +10,7 @@ import {
   Rss,
   Sparkles,
 } from "@keyline-icons/react";
+import { useState } from "react";
 import { AppIcon } from "../components/AppIcon";
 import { useApp } from "../context/AppContext";
 import { useI18n } from "../lib/i18n";
@@ -41,7 +42,9 @@ export function UpdatesView() {
     installApp,
     installLauncherUpdate,
     activeJob,
+    pushToast,
   } = useApp();
+  const [bulkRunning, setBulkRunning] = useState(false);
 
   const checkedAt = lastCheckedAt || catalog?.checkedAt || 0;
   const rateRemaining = catalog?.rateRemaining ?? null;
@@ -59,11 +62,29 @@ export function UpdatesView() {
   const launcherLatest = launcherEntry ? latestRelease(launcherEntry) : null;
   const appVersion = boot?.appVersion ?? "0.0.0";
 
+  // Actualiza una a una las apps con actualización disponible. Cada paso usa
+  // el mismo motor verificado (manifiesto, hash, cierre y verificación).
+  const updateAll = async () => {
+    if (bulkRunning || anyJob) return;
+    setBulkRunning(true);
+    let done = 0;
+    try {
+      for (const u of [...updates]) {
+        if (u.assetId === null) continue;
+        const ok = await installApp(u.appId, u.assetId);
+        if (ok) done += 1;
+        else break;
+      }
+    } finally {
+      setBulkRunning(false);
+    }
+    if (done > 0) pushToast("success", t("updates.installed.bulkDone", { count: done }));
+  };
+
   return (
     <div className="view updates-view">
       <div className="updates-top">
         <section className="panel launcher-card">
-          <div className="launcher-card__glow" aria-hidden="true" />
           <div className="launcher-card__top">
             <div className="launcher-card__id">
               <AppIcon app={launcherIconApp} size={64} eager />
@@ -172,6 +193,17 @@ export function UpdatesView() {
             <h3 className="section__title">{t("updates.installed.title")}</h3>
             <p className="section__subtitle">{t("updates.installed.subtitle")}</p>
           </div>
+          {updates.length > 0 && (
+            <button
+              type="button"
+              className="btn btn--primary btn--sm"
+              disabled={anyJob || bulkRunning}
+              onClick={() => void updateAll()}
+            >
+              {bulkRunning ? <LoaderCircle size={14} className="spin" /> : <Download size={14} />}
+              {t("updates.installed.updateAll", { count: updates.length })}
+            </button>
+          )}
         </div>
         {sorted.length === 0 ? (
           <div className="empty-panel">
@@ -230,7 +262,7 @@ export function UpdatesView() {
                       <button
                         type="button"
                         className="btn btn--primary btn--sm"
-                        disabled={anyJob || update.assetId === null}
+                        disabled={anyJob || bulkRunning || update.assetId === null}
                         onClick={() => {
                           const release = entry?.releases.find((r) => r.tag === update.releaseTag);
                           const asset =

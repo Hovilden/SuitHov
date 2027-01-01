@@ -148,9 +148,10 @@ cargo test                    # 47+ pruebas de Rust
 cargo clippy --all-targets -- -D warnings
 cargo build --release         # ejecutable + recursos
 cd ..
-npm run tauri build           # instalador NSIS en src-tauri/target/release/bundle/nsis/
+npm run bundle                # instalador NSIS en src-tauri/target/release/bundle/nsis/
 ```
 
+- `npm run bundle` ejecuta `tauri build --no-binary-patching`. Ese indicador evita que el bundler parchee el `.exe` con información de tipo de paquete: además de invalidar firmas, en pruebas reales el binario parcheado disparó un falso positivo de Windows Defender (`Trojan:Win32/Bearfoos.B!ml`) mientras que el ejecutable sin parchear y el instalador resultante escanean limpios. El autoactualizador propio de SuitHov no depende de esa marca.
 - `npm run check` ejecuta TypeScript + Vitest.
 - `npm run tauri dev` abre la app en desarrollo con Vite.
 - Generar la semilla del catálogo (modo mantenimiento, usa la misma lógica pública sin token):

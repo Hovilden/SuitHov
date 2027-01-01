@@ -166,4 +166,9 @@
   idioma personalizado, cierre a bandeja y consumo (~2 MB), recreación desde
   segunda instancia y manejo de cuota agotada.
 - **Release**: se comprueba el instalador NSIS generado, su instalación
-  silenciosa, el ejecutable instalado y los hashes publicados.
+  silenciosa, el ejecutable instalado y los hashes publicados. El empaquetado
+  usa `tauri build --no-binary-patching` (`npm run bundle`): evita el parcheo
+  del `.exe` con información de tipo de paquete, que en pruebas con Windows
+  Defender provocó un falso positivo de ML sobre el binario parcheado. El
+  autoactualizador de SuitHov no usa esa marca, por lo que no hay pérdida
+  funcional.

@@ -23,7 +23,9 @@
     -webkit-font-smoothing: antialiased;
   }
   .card {
-    width: min(430px, 100%);
+    width: 100%;
+    max-width: 430px;
+    min-width: 0;
     padding: 24px 22px 22px;
     border-radius: 18px;
     background: #1a1a1f;
@@ -33,7 +35,8 @@
   .brand {
     display: flex;
     align-items: center;
-    gap: 10px;
+    flex-wrap: wrap;
+    gap: 6px 10px;
     margin-bottom: 20px;
     font-weight: 700;
     font-size: 15px;
@@ -53,7 +56,8 @@
     width: 100%;
     min-height: 54px;
     margin-top: 22px;
-    padding: 14px 18px;
+    padding: 14px 16px;
+    text-align: center;
     border-radius: 12px;
     background: #e03a44;
     color: #fff;
@@ -83,8 +87,9 @@
     line-height: 1.55;
   }
   summary { cursor: pointer; color: #d9d9dc; font-weight: 700; }
-  details p { margin: 8px 0 0; }
-  details a { color: #ff6b73; }
+  details p { margin: 8px 0 0; overflow-wrap: anywhere; }
+  details a { color: #ff6b73; overflow-wrap: anywhere; word-break: break-word; }
+  .link, .hint, .app, .meta, h1 { overflow-wrap: anywhere; }
   .error {
     margin: 14px 0 0;
     padding: 10px 12px;

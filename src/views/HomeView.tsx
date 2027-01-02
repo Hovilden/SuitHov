@@ -44,6 +44,7 @@ interface DockTile {
 export function HomeView() {
   const { t, locale } = useI18n();
   const {
+    boot,
     apps,
     settings,
     installed,
@@ -140,7 +141,7 @@ export function HomeView() {
 
   return (
     <div className="view home-view">
-      {settings && !settings.firstRunDone && (
+      {settings && !settings.firstRunDone && !settings.startWithWindows && boot?.autostartSupported !== false && (
         <section className="firstrun" aria-label={t("home.firstRun.title")}>
           <span className="firstrun__icon">
             <Rocket size={20} />

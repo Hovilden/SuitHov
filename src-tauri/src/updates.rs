@@ -199,27 +199,26 @@ pub fn parse_update_manifest(bytes: &[u8]) -> Result<UpdateManifest, String> {
 }
 
 fn default_plan(release: &ReleaseInfo, fallback_asset_id: u64) -> Result<ResolvedPlan, String> {
+    let allowed = |a: &&AssetInfo| {
+        a.platform == "windows" && a.installable && is_allowed_download_url(&a.download_url)
+    };
     let asset = release
         .assets
         .iter()
-        .find(|a| {
-            a.id == fallback_asset_id
-                && a.platform == "windows"
-                && a.installable
-                && is_allowed_download_url(&a.download_url)
-        })
+        .find(|a| a.id == fallback_asset_id && allowed(a))
         .or_else(|| {
-            release.assets.iter().find(|a| {
-                a.platform == "windows" && a.installable && a.preferred && is_allowed_download_url(&a.download_url)
-            })
+            // Sin id explícito: instalador más compatible con la arquitectura del sistema.
+            let host = crate::catalog::host_arch();
+            let mut best: Option<(i32, &AssetInfo)> = None;
+            for candidate in release.assets.iter().filter(allowed) {
+                let score = crate::catalog::windows_asset_score(candidate, host);
+                if score > 0 && best.map(|(s, _)| score > s).unwrap_or(true) {
+                    best = Some((score, candidate));
+                }
+            }
+            best.map(|(_, a)| a)
         })
-        .or_else(|| {
-            release
-                .assets
-                .iter()
-                .find(|a| a.platform == "windows" && a.installable && is_allowed_download_url(&a.download_url))
-        })
-        .ok_or_else(|| "No hay un instalador de Windows válido en este release.".to_string())?;
+        .ok_or_else(|| "No hay un instalador de Windows compatible con este equipo en el release.".to_string())?;
     let mode = install_mode_for_kind(&asset.kind)
         .ok_or_else(|| "Tipo de instalador no compatible.".to_string())?;
     Ok(ResolvedPlan {

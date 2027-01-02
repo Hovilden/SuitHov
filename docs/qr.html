@@ -123,7 +123,7 @@
     <summary id="help-title">¿La descarga no empieza o se queda cargando?</summary>
     <p id="help-1">1. Toca los tres puntos del navegador y elige «Abrir en Chrome» o «Abrir en el navegador».</p>
     <p id="help-2">2. Mantén pulsado el botón «Descargar APK» y elige «Abrir en una pestaña nueva».</p>
-    <p id="help-3">3. También puedes descargar el archivo desde la página de releases en GitHub: <a id="release-link" href="https://github.com/Hovilden" target="_blank" rel="noopener noreferrer">github.com/Hovilden</a>.</p>
+    <p id="help-3"><span id="help-3-text">3. También puedes descargar el archivo desde la página de releases en GitHub:</span> <a id="release-link" href="https://github.com/Hovilden" target="_blank" rel="noopener noreferrer">github.com/Hovilden</a>.</p>
   </details>
   <p class="error" id="error" hidden>Este enlace de descarga no es válido. Vuelve a generar el código QR desde SuitHov.</p>
 </main>
@@ -157,7 +157,7 @@
     $("help-title").textContent = "Download not starting or stuck loading?";
     $("help-1").textContent = "1. Tap the browser's three-dot menu and choose “Open in Chrome” or “Open in browser”.";
     $("help-2").textContent = "2. Long-press the “Download APK” button and choose “Open in new tab”.";
-    $("help-3").textContent = "3. You can also download the file from the GitHub releases page:";
+    $("help-3-text").textContent = "3. You can also download the file from the GitHub releases page:";
     $("error").textContent = "This download link is not valid. Generate the QR code again from SuitHov.";
   }
 
@@ -187,9 +187,10 @@
   $("meta").textContent = metaParts.join(" · ");
   $("download").href = target;
   $("direct").href = target;
-  if (repo) {
-    $("release-link").href = "https://github.com/Hovilden/" + encodeURIComponent(repo) + "/releases";
-    $("release-link").textContent = "github.com/Hovilden/" + repo + "/releases";
+  var releaseLink = $("release-link");
+  if (repo && releaseLink) {
+    releaseLink.href = "https://github.com/Hovilden/" + encodeURIComponent(repo) + "/releases";
+    releaseLink.textContent = "github.com/Hovilden/" + repo + "/releases";
   }
 })();
 </script>

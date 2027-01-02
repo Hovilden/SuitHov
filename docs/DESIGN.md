@@ -168,6 +168,6 @@ descargar (incluido APK por QR) sin salir de la aplicación.
 - La app real se prueba vía CDP: carga de catálogo, navegación, README,
   traducciones, QR, ajustes, tema, idioma, bandeja y consumo.
 - Instalación portable real de punta a punta con verificación y limpieza.
-- Repositorio público `Hovilden/SuitHov` actualizado; versión `0.1.3`
+- Repositorio público `Hovilden/SuitHov` actualizado; versión `0.1.4`
   empaquetada con instalador NSIS (`--no-binary-patching`), `SHA256SUMS.txt` y
   página de descarga QR publicada en GitHub Pages.

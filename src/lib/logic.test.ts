@@ -1,19 +1,25 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   appMatchesQuery,
+  archCompatibilityScore,
+  assetArch,
   compareVersions,
   filterApps,
   findLauncherUpdate,
   formatBytes,
+  getSystemArch,
   initialsFor,
+  normalizeSystemArch,
   pickAndroidApk,
   pickWindowsAsset,
   platformCounts,
   releaseExcerpt,
   releaseFeed,
+  setSystemArch,
   sortApps,
   userApps,
   visibleAssets,
+  windowsAssetScore,
 } from "./logic";
 import type { AppEntry, AssetInfo, Catalog, ReleaseInfo } from "./types";
 
@@ -181,6 +187,82 @@ describe("catálogo y filtros", () => {
   });
 });
 
+describe("instalador más compatible con el sistema", () => {
+  afterEach(() => setSystemArch("x64"));
+
+  const multi = app({
+    id: "multi",
+    releases: [
+      release("2.0.0", [
+        asset({ id: 101, name: "App_2.0.0_arm64-setup.exe", preferred: true }),
+        asset({ id: 102, name: "App_2.0.0_x64-setup.exe", preferred: false }),
+        asset({ id: 103, name: "App_2.0.0_x64_en-US.msi", kind: "msi", preferred: false }),
+        asset({ id: 104, name: "App_2.0.0_portable.zip", kind: "portable_zip", preferred: false }),
+      ]),
+    ],
+  });
+
+  it("detecta arquitectura y normaliza la del sistema", () => {
+    expect(assetArch("MoHov_1.1.8_x64-setup.exe")).toBe("x64");
+    expect(assetArch("Crimson.Hov_0.99.2_x64_en-US.msi")).toBe("x64");
+    expect(assetArch("AudioH-x86_64.AppImage")).toBe("x64");
+    expect(assetArch("App_2.0.0_arm64-setup.exe")).toBe("arm64");
+    expect(assetArch("App_2.0.0_aarch64.msi")).toBe("arm64");
+    expect(assetArch("App_2.0.0_win32.exe")).toBe("x86");
+    expect(assetArch("AudioH-setup.exe")).toBe("neutral");
+    expect(normalizeSystemArch("x86_64")).toBe("x64");
+    expect(normalizeSystemArch("aarch64")).toBe("arm64");
+    expect(normalizeSystemArch("x86")).toBe("x86");
+    expect(archCompatibilityScore("arm64", "x64")).toBe(0);
+  });
+
+  it("elige x64/ARM64/neutral según el equipo y prefiere NSIS sobre MSI/ZIP", () => {
+    expect(pickWindowsAsset(multi, null, "x64")?.id).toBe(102);
+    expect(pickWindowsAsset(multi, null, "arm64")?.id).toBe(101);
+    // En x86 el instalador x64 no es compatible: queda el ZIP neutral.
+    expect(pickWindowsAsset(multi, null, "x86")?.id).toBe(104);
+    // En un equipo x64, un MSI x64 gana a un EXE ARM64 incompatible.
+    const mixed = app({
+      id: "mixed",
+      releases: [
+        release("2.0.0", [
+          asset({ id: 201, name: "App_2.0.0_arm64-setup.exe", preferred: true }),
+          asset({ id: 202, name: "App_2.0.0_x64_en-US.msi", kind: "msi", preferred: false }),
+        ]),
+      ],
+    });
+    expect(pickWindowsAsset(mixed, null, "x64")?.id).toBe(202);
+    // Si solo hay instaladores incompatibles no se elige ninguno.
+    const armOnly = app({
+      id: "arm",
+      releases: [release("2.0.0", [asset({ id: 301, name: "App_2.0.0_arm64-setup.exe" })])],
+    });
+    expect(pickWindowsAsset(armOnly, null, "x64")).toBeNull();
+    // Un setup.exe neutral (sin arquitectura en el nombre) gana a un ZIP x64.
+    const neutral = app({
+      id: "neutral",
+      releases: [
+        release("2.0.0", [
+          asset({ id: 401, name: "AudioH-setup.exe", preferred: false }),
+          asset({ id: 402, name: "AudioH-windows-x64.zip", kind: "portable_zip", preferred: true }),
+        ]),
+      ],
+    });
+    expect(pickWindowsAsset(neutral, null, "x64")?.id).toBe(401);
+    expect(pickWindowsAsset(neutral, null, "arm64")?.id).toBe(401);
+    expect(windowsAssetScore(asset({ name: "App_arm64-setup.exe" }), "x64")).toBe(0);
+  });
+
+  it("la arquitectura guardada del bootstrap decide la elección por defecto", () => {
+    setSystemArch("aarch64");
+    expect(getSystemArch()).toBe("arm64");
+    expect(pickWindowsAsset(multi)?.id).toBe(101);
+    setSystemArch("AMD64");
+    expect(getSystemArch()).toBe("x64");
+    expect(pickWindowsAsset(multi)?.id).toBe(102);
+  });
+});
+
 describe("versiones y actualización del lanzador", () => {
   it("compara versiones con tolerancia", () => {
     expect(compareVersions("1.1.8", "1.1.7")).toBe(1);
@@ -204,6 +286,23 @@ describe("versiones y actualización del lanzador", () => {
     expect(findLauncherUpdate(null, "0.1.0")).toBeNull();
     const noExe = { ...launcher, releases: [release("0.3.0", [asset({ id: 40, kind: "msi", name: "x.msi" })])] };
     expect(findLauncherUpdate(catalog([noExe]), "0.1.0")).toBeNull();
+  });
+
+  it("elige el EXE del lanzador compatible con la arquitectura del equipo", () => {
+    const armFirst = {
+      ...launcher,
+      releases: [
+        release("0.3.0", [
+          asset({ id: 50, name: "SuitHov_0.3.0_arm64-setup.exe", preferred: true }),
+          asset({ id: 51, name: "SuitHov_0.3.0_x64-setup.exe", preferred: false }),
+        ]),
+      ],
+    };
+    setSystemArch("x86_64");
+    expect(findLauncherUpdate(catalog([armFirst]), "0.1.4")?.asset.id).toBe(51);
+    setSystemArch("aarch64");
+    expect(findLauncherUpdate(catalog([armFirst]), "0.1.4")?.asset.id).toBe(50);
+    setSystemArch("x64");
   });
 });
 

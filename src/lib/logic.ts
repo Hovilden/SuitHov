@@ -62,12 +62,116 @@ export function visibleAssets(release: ReleaseInfo | null | undefined): AssetInf
   return (release?.assets ?? []).filter((a) => PACKAGE_KINDS.has(a.kind));
 }
 
-export function pickWindowsAsset(app: AppEntry, release?: ReleaseInfo | null): AssetInfo | null {
+// ---------------------------------------------------------------------------
+// Compatibilidad de instaladores con el sistema
+// ---------------------------------------------------------------------------
+
+export type AssetArch = "x64" | "arm64" | "arm32" | "x86" | "neutral";
+
+let systemArch = "x64";
+
+/** Normaliza la arquitectura que informa Rust (`x86_64`, `aarch64`…) o un nombre libre. */
+export function normalizeSystemArch(arch: string | null | undefined): string {
+  const value = (arch ?? "").toLowerCase();
+  if (["x86_64", "amd64", "x64"].includes(value)) return "x64";
+  if (["aarch64", "arm64"].includes(value)) return "arm64";
+  if (["x86", "i386", "i686", "ia32"].includes(value)) return "x86";
+  return value || "x64";
+}
+
+/** Guarda la arquitectura del equipo (se llama al recibir el bootstrap). */
+export function setSystemArch(arch: string | null | undefined): void {
+  systemArch = normalizeSystemArch(arch);
+}
+
+export function getSystemArch(): string {
+  return systemArch;
+}
+
+/** Arquitectura declarada en el nombre de un activo; `neutral` si no la indica. */
+export function assetArch(name: string): AssetArch {
+  const lower = name.toLowerCase();
+  const tokens = lower.split(/[^a-z0-9]+/).filter(Boolean);
+  const has = (candidates: string[]) => tokens.some((token) => candidates.includes(token));
+  if (lower.includes("arm64") || lower.includes("aarch64")) return "arm64";
+  if (lower.includes("x86_64") || lower.includes("amd64") || has(["x64", "win64", "64bit"])) return "x64";
+  if (lower.includes("arm32") || lower.includes("armv7") || has(["arm", "arm32", "armv7", "armhf"])) return "arm32";
+  if (has(["x86", "ia32", "i386", "i686", "win32", "32bit"])) return "x86";
+  return "neutral";
+}
+
+/** Compatibilidad de arquitectura (0 = incompatible con el sistema). */
+export function archCompatibilityScore(asset: AssetArch, host: string): number {
+  if (host === "x64") {
+    if (asset === "x64") return 30;
+    if (asset === "neutral") return 28;
+    if (asset === "x86") return 12;
+    return 0;
+  }
+  if (host === "arm64") {
+    if (asset === "arm64") return 30;
+    if (asset === "neutral") return 28;
+    if (asset === "x64" || asset === "x86") return 12;
+    return 0;
+  }
+  if (host === "x86") {
+    if (asset === "x86") return 30;
+    if (asset === "neutral") return 28;
+    return 0;
+  }
+  if (asset === host) return 30;
+  if (asset === "neutral") return 28;
+  return 0;
+}
+
+/** Preferencia de tipo de instalador: NSIS .exe > MSI > MSIX > ZIP portable. */
+export function installerKindScore(kind: string): number {
+  switch (kind) {
+    case "exe":
+      return 10;
+    case "msi":
+      return 7;
+    case "msix":
+      return 5;
+    case "portable_zip":
+      return 3;
+    default:
+      return 0;
+  }
+}
+
+/** Puntuación de un instalador de Windows; 0 si es incompatible con el sistema. */
+export function windowsAssetScore(asset: AssetInfo, host: string = systemArch): number {
+  const arch = archCompatibilityScore(assetArch(asset.name), host);
+  if (arch <= 0) return 0;
+  return arch + installerKindScore(asset.kind) + (asset.preferred ? 1 : 0);
+}
+
+function pickBestWindows(assets: AssetInfo[], host: string, predicate: (asset: AssetInfo) => boolean): AssetInfo | null {
+  let best: AssetInfo | null = null;
+  let bestScore = 0;
+  for (const asset of assets) {
+    if (!predicate(asset)) continue;
+    const score = windowsAssetScore(asset, host);
+    if (score > bestScore) {
+      best = asset;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
+/**
+ * Elige el instalador de Windows más compatible con el sistema: primero la
+ * arquitectura (x64/ARM64/x86 o neutral), después el tipo (NSIS > MSI > MSIX
+ * > portable). Devuelve null si no hay ninguno compatible.
+ */
+export function pickWindowsAsset(app: AppEntry, release?: ReleaseInfo | null, arch: string = systemArch): AssetInfo | null {
   const assets = (release ?? latestRelease(app))?.assets ?? [];
-  return (
-    assets.find((a) => a.platform === "windows" && a.installable && a.preferred) ??
-    assets.find((a) => a.platform === "windows" && a.installable) ??
-    null
+  return pickBestWindows(
+    assets,
+    normalizeSystemArch(arch),
+    (asset) => asset.platform === "windows" && asset.installable,
   );
 }
 
@@ -205,7 +309,9 @@ export function findLauncherUpdate(
   if (!entry || !release) return null;
   if (compareVersions(release.version, currentVersion) <= 0) return null;
   const exes = release.assets.filter((a) => a.platform === "windows" && a.kind === "exe" && a.installable);
-  const asset = exes.find((a) => a.preferred) ?? exes[0];
+  // El autoactualizador solo usa instaladores NSIS y elige el más compatible
+  // con la arquitectura del equipo (x64, ARM64 o neutral).
+  const asset = pickBestWindows(exes, normalizeSystemArch(systemArch), () => true);
   if (!asset) return null;
   return { entry, release, asset };
 }

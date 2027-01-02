@@ -152,6 +152,8 @@ export interface Snapshot {
 export interface Bootstrap {
   appVersion: string;
   os: string;
+  /** Arquitectura del proceso (`x86_64`, `aarch64`, `x86`…). */
+  arch?: string;
   dataDir: string;
   localDir: string;
   tempDir: string;

@@ -21,7 +21,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub const USER_AGENT_VALUE: &str = "SuitHov/0.1.3 (+https://github.com/Hovilden/SuitHov)";
+pub const USER_AGENT_VALUE: &str = "SuitHov/0.1.4 (+https://github.com/Hovilden/SuitHov)";
 
 pub fn now_unix() -> u64 {
     SystemTime::now()

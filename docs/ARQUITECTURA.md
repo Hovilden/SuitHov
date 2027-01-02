@@ -30,7 +30,7 @@
 | Módulo | Responsabilidad |
 | --- | --- |
 | `models.rs` | Modelos serde en `camelCase` compartidos con TypeScript. `Settings` incluye apariencia (perfil de color, acento, brillo, marco, fondo y gatito) con `#[serde(default)]` para migrar ajustes antiguos y `sanitized()` que valida/clampa cada valor; `Snapshot.background_image` viaja como data URL. |
-| `catalog.rs` | Lógica pura: fusión de nombres `-Releases`, clasificación de activos por plataforma/tipo, orden y «preferido», comparación de versiones tolerante, parseo de `SHA256SUMS.txt`, saneado de nombres, categorías, descripciones curadas, URLs de iconos, extractos de notas. |
+| `catalog.rs` | Lógica pura: fusión de nombres `-Releases`, clasificación de activos por plataforma/tipo, orden y «preferido», elección del instalador de Windows más compatible con la arquitectura del sistema (`host_arch`, `asset_arch`, `arch_score`, `installer_kind_score`, `pick_windows_asset`), comparación de versiones tolerante, parseo de `SHA256SUMS.txt`, saneado de nombres, categorías, descripciones curadas, URLs de iconos, extractos de notas. |
 | `github.rs` | Cliente `reqwest` bloqueante con rustls. Caché HTTP persistente por URL con ETag; nunca añade `Authorization`. Descarga lista de repos (paginada), releases (5 por repo) y READMEs. `assemble_catalog` es una función pura que fusiona repos, releases y READMEs y se prueba con datos simulados. `--build-seed` reutiliza esta lógica. |
 | `state.rs` | `AppState`: ajustes, catálogo, caché HTTP, apps instaladas, avisos notificados, `hero_seen`/`pending_heroes`, paquetes de idioma, trabajo activo y refresh lock. Implementa el refresco con ventana automática de 6 h (`AUTO_REFRESH_WINDOW_SECS`) y espera tras fallos/cuota, sincronización con el Registro, cálculo de actualizaciones, deduplicación de notificaciones, `acknowledge_new_repo`, traducción cacheada por firma de paquete, gestión de caché y guardado/limpieza de la imagen de fondo (`backgrounds/background.<ext>`, data URL con validación de MIME y firma binaria). |
 | `updates.rs` | Contrato de actualizaciones del ecosistema: parseo y validación de `hovilden-update.json` (esquema 1), validación de SHA-256/argumentos/procesos y resolución del `ResolvedPlan` (activo, modo, argumentos, cierre, relanzado) con caída al plan por defecto si el manifiesto falta o no aplica. |
@@ -210,6 +210,19 @@
 
 ## Actualizaciones del ecosistema y héroe de repositorios nuevos
 
+- **Selección del instalador**: `Bootstrap.arch` (de `std::env::consts::ARCH`)
+  permite a `src/lib/logic.ts` (`setSystemArch`, `assetArch`, `pickWindowsAsset`)
+  y a Rust (`catalog::pick_windows_asset`) puntuar los activos de Windows por
+  arquitectura compatible (propia > neutral > emulada; 0 si es incompatible) y
+  tipo (NSIS `.exe` > `.msi` > `.msix` > ZIP portable). Esa elección alimenta
+  el botón de instalar, el chip «Recomendado», `compute_updates`,
+  `findLauncherUpdate` y el plan por defecto de `updates.rs`; un `assetId`
+  explícito del manifiesto o del usuario se respeta.
+- **Aviso de primer uso**: `Settings::sanitized` marca `first_run_done` en
+  cuanto `start_with_windows` está activo; `HomeView` solo muestra «Deja
+  SuitHov listo» si no se ha completado, no hay inicio automático y el sistema
+  lo admite. `firstRunDismiss` persiste `firstRunDone` aunque falle activar el
+  inicio con Windows.
 - **Detección de versión**: `system::best_version` usa la mayor entre
   `DisplayVersion` del Registro y `FileVersion` del ejecutable
   (`GetFileVersionInfoW`/`VerQueryValueW`), de modo que una actualización que no
@@ -267,18 +280,20 @@
 
 ## Pruebas y QA
 
-- **Rust**: 56 pruebas de unidad (catálogo, GitHub con JSON simulado, registro y
-  fusión, versiones, SHA-256, ZIP malicioso, guard de borrado, QR con payload y
-  URL de página de descarga, script de actualización, traducciones, colisiones
-  de tildes, firma de paquetes, notificaciones localizadas, ajustes antiguos
-  sin campos nuevos, saneado de apariencia, hexadecimales, nombres de fondo,
+- **Rust**: 58 pruebas de unidad (catálogo, arquitectura de activos y elección
+  del instalador más compatible, GitHub con JSON simulado, registro y fusión,
+  versiones, SHA-256, ZIP malicioso, guard de borrado, QR con payload y URL de
+  página de descarga, script de actualización, traducciones, colisiones de
+  tildes, firma de paquetes, notificaciones localizadas, ajustes antiguos sin
+  campos nuevos, saneado de apariencia, hexadecimales, nombres de fondo,
   roundtrip de la imagen de fondo en data URL, manifiesto de actualización y
   resolución de planes con caída al plan por defecto…).
-- **Frontend**: 49 pruebas Vitest (lógica de filtros/orden/versiones, URLs de
-  Markdown, paridad de claves i18n, AppCard con panel flotante en portal,
-  Toggle, Segmented, ConfirmDialog, AppIcon con/sin icono y fallo, utilidades
-  de color y `applyAppearance`, el gatito de donación con textos es/en/zh,
-  pausas y apertura de enlaces, y el parseo de módulos reales del QR).
+- **Frontend**: 53 pruebas Vitest (lógica de filtros/orden/versiones,
+  elección de instalador por arquitectura y tipo, URLs de Markdown, paridad de
+  claves i18n, AppCard con panel flotante en portal, Toggle, Segmented,
+  ConfirmDialog, AppIcon con/sin icono y fallo, utilidades de color y
+  `applyAppearance`, el gatito de donación con textos es/en/zh, pausas y
+  apertura de enlaces, y el parseo de módulos reales del QR).
 - **App real vía CDP**: se arranca la build de depuración con
   `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222` y se
   automatiza WebView2 con `scripts/cdp-lib.mjs`: navegación, búsqueda, hover de

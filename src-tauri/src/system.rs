@@ -243,12 +243,13 @@ pub fn file_version(path: &str) -> Option<String> {
         return None;
     }
     let words = info as *const u32;
-    let signature = unsafe { *words };
+    // El puntero devuelto por VerQueryValueW puede no estar alineado a 4 bytes.
+    let signature = unsafe { words.read_unaligned() };
     if signature != 0xFEEF_04BD {
         return None;
     }
-    let ms = unsafe { *words.add(2) };
-    let ls = unsafe { *words.add(3) };
+    let ms = unsafe { words.add(2).read_unaligned() };
+    let ls = unsafe { words.add(3).read_unaligned() };
     Some(format!("{}.{}.{}.{}", ms >> 16, ms & 0xFFFF, ls >> 16, ls & 0xFFFF))
 }
 

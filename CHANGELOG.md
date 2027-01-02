@@ -1,5 +1,27 @@
 # Historial de cambios
 
+## 0.1.4 - Aviso de primer uso corregido e instalador según arquitectura
+
+- Corregido el aviso «Deja SuitHov listo» que reaparecía al iniciar el sistema
+  aunque «Iniciar con Windows» ya estuviera activo: al activar el inicio
+  automático el aviso queda resuelto (`firstRunDone`) y solo se muestra si no
+  hay inicio automático y el sistema lo admite. Si activar el inicio
+  automático falla, el aviso tampoco se repite. Si el ajuste está desactivado
+  pero queda una entrada huérfana en el Registro, se limpia al arrancar.
+- El botón de instalar (ficha, héroe, Novedades, Instaladas y «Actualizar
+  todo») elige el instalador más compatible con el equipo: arquitectura del
+  sistema (`x64`, `ARM64`, `x86` o activos neutrales; descarta los de otra
+  arquitectura) y prioridad NSIS `.exe` > `.msi` > `.msix` > ZIP portable. El
+  chip «Recomendado», las actualizaciones y el autoactualizador usan la misma
+  selección.
+- `Bootstrap` expone la arquitectura del proceso (`arch`) para que frontend y
+  backend elijan el mismo activo; el catálogo marca el instalador preferido
+  según la arquitectura del host.
+- Correcciones menores: la página QR de descarga conserva el enlace de
+  releases también en inglés, lectura alineada de `FileVersion` y estado de
+  cuota durante la espera tras fallos de red.
+- Pruebas ampliadas a 58 Rust + 53 Vitest.
+
 ## 0.1.3 - Héroe de repositorio nuevo, tarjetas flotantes y actualizaciones verificadas
 
 - Icono de la app con esquinas redondeadas y transparencia real en todas las

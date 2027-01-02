@@ -233,6 +233,9 @@ export function DetailView({ appId }: { appId: string }) {
   }
 
   const currentPack = lang === "original" ? null : langpacks.find((p) => p.code === lang) ?? null;
+  // El chip «Recomendado» de los instaladores de Windows sigue la misma
+  // elección por arquitectura y tipo que usa el botón de instalar.
+  const recommendedWinId = selectedRelease ? pickWindowsAsset(app, selectedRelease)?.id ?? null : null;
 
   return (
     <div className="view detail-view">
@@ -519,6 +522,11 @@ export function DetailView({ appId }: { appId: string }) {
                         <AssetRow
                           key={asset.id}
                           asset={asset}
+                          recommended={
+                            asset.platform === "windows" && asset.installable
+                              ? asset.id === recommendedWinId
+                              : asset.preferred
+                          }
                           busy={anyJob}
                           active={activeJob?.assetId === asset.id}
                           onInstall={() => void installApp(app.id, asset.id)}
@@ -698,6 +706,7 @@ export function DetailView({ appId }: { appId: string }) {
 
 function AssetRow({
   asset,
+  recommended,
   busy,
   active,
   onInstall,
@@ -705,6 +714,7 @@ function AssetRow({
   onExternal,
 }: {
   asset: AssetInfo;
+  recommended: boolean;
   busy: boolean;
   active: boolean;
   onInstall: () => void;
@@ -715,11 +725,11 @@ function AssetRow({
   const isInstaller = asset.platform === "windows" && asset.installable;
   const isApk = asset.kind === "apk";
   return (
-    <div className={`asset-row ${asset.preferred ? "is-preferred" : ""}`}>
+    <div className={`asset-row ${recommended ? "is-preferred" : ""}`}>
       <div className="asset-row__info">
         <div className="asset-row__name">
           <strong title={asset.name}>{asset.name}</strong>
-          {asset.preferred && <span className="chip chip--accent chip--xs">{t("asset.recommended")}</span>}
+          {recommended && <span className="chip chip--accent chip--xs">{t("asset.recommended")}</span>}
         </div>
         <span className="asset-row__meta">
           {t(assetKindKey(asset.kind))} · {formatBytes(asset.size, locale)}

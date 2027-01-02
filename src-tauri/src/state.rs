@@ -180,10 +180,15 @@ impl AppState {
             tray_hidden: AtomicBool::new(false),
         };
 
-        // Mantener el inicio automático apuntando al ejecutable actual.
+        // Mantener el inicio automático apuntando al ejecutable actual y
+        // limpiar entradas huérfanas si el ajuste está desactivado.
         let start_with_windows = lock(&state.settings).start_with_windows;
-        if start_with_windows && system::autostart_supported() {
-            let _ = system::apply_autostart(true);
+        if system::autostart_supported() {
+            if start_with_windows {
+                let _ = system::apply_autostart(true);
+            } else if system::is_autostart_enabled() {
+                let _ = system::apply_autostart(false);
+            }
         }
         state.sync_installed_from_registry();
         Ok(state)
@@ -193,6 +198,7 @@ impl AppState {
         Bootstrap {
             app_version: app_version.to_string(),
             os: std::env::consts::OS.to_string(),
+            arch: std::env::consts::ARCH.to_string(),
             data_dir: self.data_dir.to_string_lossy().to_string(),
             local_dir: self.local_dir.to_string_lossy().to_string(),
             temp_dir: self.staging_dir.parent().unwrap_or(&self.staging_dir).to_string_lossy().to_string(),
@@ -369,11 +375,8 @@ impl AppState {
             if !version_gt(&latest.version, &app.version) {
                 continue;
             }
-            let preferred = latest
-                .assets
-                .iter()
-                .find(|a| a.platform == "windows" && a.installable && a.preferred)
-                .or_else(|| latest.assets.iter().find(|a| a.platform == "windows" && a.installable));
+            // Mejor instalador de Windows compatible con la arquitectura de este equipo.
+            let preferred = crate::catalog::pick_windows_asset(&latest.assets, crate::catalog::host_arch());
             updates.push(UpdateInfo {
                 app_id: entry.id.clone(),
                 name: entry.display_name.clone(),
@@ -463,8 +466,10 @@ impl AppState {
             }
             if prev.checked_at > 0 && since_attempt < 60 {
                 let recent = lock(&self.last_live_attempt).map(|t| t.elapsed() < Duration::from_secs(15)).unwrap_or(false);
-                if recent || self.last_refresh_failed.load(Ordering::SeqCst) {
-                    return self.cached_result(prev, None, !self.last_refresh_failed.load(Ordering::SeqCst), false);
+                let failed = self.last_refresh_failed.load(Ordering::SeqCst);
+                if recent || failed {
+                    let rate_limited = failed && prev.rate_remaining == Some(0);
+                    return self.cached_result(prev, None, !failed, rate_limited);
                 }
             }
             if self.last_refresh_failed.load(Ordering::SeqCst) {

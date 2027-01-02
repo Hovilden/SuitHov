@@ -280,6 +280,11 @@ impl Settings {
         if self.readme_lang.trim().is_empty() {
             self.readme_lang = "original".to_string();
         }
+        // Si el inicio con Windows ya está activo, el aviso «Deja SuitHov listo»
+        // ya no tiene nada que pedir y no debe volver a mostrarse.
+        if self.start_with_windows {
+            self.first_run_done = true;
+        }
         if !COLOR_PROFILES.contains(&self.color_profile.as_str()) {
             self.color_profile = "original".to_string();
         }
@@ -345,6 +350,9 @@ pub struct Snapshot {
 pub struct Bootstrap {
     pub app_version: String,
     pub os: String,
+    /// Arquitectura del proceso (`x86_64`, `aarch64`, `x86`…) para elegir el instalador compatible.
+    #[serde(default)]
+    pub arch: String,
     pub data_dir: String,
     pub local_dir: String,
     pub temp_dir: String,
@@ -470,6 +478,11 @@ mod tests {
         assert_eq!(parsed.check_interval_hours, 12);
         let invalid = Settings { check_interval_hours: 5, ..Settings::default() }.sanitized();
         assert_eq!(invalid.check_interval_hours, 12);
+        // Con el inicio con Windows activo, el aviso de primer uso queda resuelto.
+        let auto = Settings { start_with_windows: true, first_run_done: false, ..Settings::default() }.sanitized();
+        assert!(auto.first_run_done);
+        let manual = Settings { start_with_windows: false, first_run_done: false, ..Settings::default() }.sanitized();
+        assert!(!manual.first_run_done);
     }
 
     #[test]

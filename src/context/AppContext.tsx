@@ -11,7 +11,7 @@ import {
 import { backend, ensureNotificationPermission, listen } from "../lib/api";
 import { applyAppearance } from "../lib/appearance";
 import { translate } from "../lib/i18n";
-import { findLauncherUpdate, userApps } from "../lib/logic";
+import { findLauncherUpdate, setSystemArch, userApps } from "../lib/logic";
 import type {
   AppEntry,
   Bootstrap,
@@ -216,6 +216,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       try {
         const b = await backend.bootstrap();
         if (!alive) return;
+        // Arquitectura real del equipo para elegir el instalador más compatible.
+        setSystemArch(b.arch ?? "x64");
         setBoot(b);
         applySnapshot(b.snapshot);
         setLastCheckedAt(b.snapshot.catalog.checkedAt);
@@ -529,7 +531,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const firstRunDismiss = useCallback(
     async (enableAutostart: boolean) => {
-      const ok = await updateSettings({ firstRunDone: true, ...(enableAutostart ? { startWithWindows: true } : {}) });
+      let ok = true;
+      if (enableAutostart) {
+        ok = await updateSettings({ startWithWindows: true, firstRunDone: true });
+        if (!ok) {
+          // Aunque falle el inicio con Windows, el aviso de primer uso no debe repetirse.
+          await updateSettings({ firstRunDone: true });
+        }
+      } else {
+        ok = await updateSettings({ firstRunDone: true });
+      }
       const locale = snapshotRef.current?.settings.locale ?? "es";
       if (enableAutostart) {
         pushToast(

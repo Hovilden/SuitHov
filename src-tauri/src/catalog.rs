@@ -243,7 +243,112 @@ pub fn kind_order(platform: &str, kind: &str) -> u8 {
     }
 }
 
-/// Ordena los activos y marca los preferidos (mejor instalador de Windows y mejor APK).
+/// Arquitectura normalizada del sistema anfitrión ("x64", "arm64", "x86"…).
+pub fn host_arch() -> &'static str {
+    match std::env::consts::ARCH {
+        "x86_64" => "x64",
+        "aarch64" => "arm64",
+        "x86" => "x86",
+        other => other,
+    }
+}
+
+/// Arquitectura que declara el nombre de un activo de Windows. Si el nombre
+/// no la indica se considera `neutral` (compatible con cualquier Windows).
+pub fn asset_arch(name: &str) -> &'static str {
+    let lower = name.to_ascii_lowercase();
+    let tokens: Vec<&str> = lower
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|t| !t.is_empty())
+        .collect();
+    let has = |candidates: &[&str]| tokens.iter().any(|t| candidates.contains(t));
+    if lower.contains("arm64") || lower.contains("aarch64") {
+        return "arm64";
+    }
+    if lower.contains("x86_64") || lower.contains("amd64") || has(&["x64", "win64", "64bit"]) {
+        return "x64";
+    }
+    if lower.contains("arm32") || lower.contains("armv7") || has(&["arm", "arm32", "armv7", "armhf"]) {
+        return "arm32";
+    }
+    if has(&["x86", "ia32", "i386", "i686", "win32", "32bit"]) {
+        return "x86";
+    }
+    "neutral"
+}
+
+/// Compatibilidad de arquitectura (0 = incompatible con el sistema).
+/// La arquitectura propia y los activos `neutral` (sin arquitectura en el
+/// nombre) son los más compatibles; la emulación (x86 en x64, x64/x86 en
+/// ARM64) queda por detrás.
+pub fn arch_score(asset_arch: &str, host_arch: &str) -> i32 {
+    match host_arch {
+        "x64" => match asset_arch {
+            "x64" => 30,
+            "neutral" => 28,
+            "x86" => 12,
+            _ => 0,
+        },
+        "arm64" => match asset_arch {
+            "arm64" => 30,
+            "neutral" => 28,
+            "x64" | "x86" => 12,
+            _ => 0,
+        },
+        "x86" => match asset_arch {
+            "x86" => 30,
+            "neutral" => 28,
+            _ => 0,
+        },
+        other => match asset_arch {
+            a if a == other => 30,
+            "neutral" => 28,
+            _ => 0,
+        },
+    }
+}
+
+/// Preferencia de tipo de instalador: NSIS `.exe` (por usuario, silencioso)
+/// por delante de MSI, MSIX y ZIP portable.
+pub fn installer_kind_score(kind: &str) -> i32 {
+    match kind {
+        "exe" => 10,
+        "msi" => 7,
+        "msix" => 5,
+        "portable_zip" => 3,
+        _ => 0,
+    }
+}
+
+/// Puntuación de un instalador de Windows para la arquitectura indicada.
+/// Devuelve 0 si es incompatible con el sistema.
+pub fn windows_asset_score(asset: &AssetInfo, host_arch: &str) -> i32 {
+    let arch = arch_score(asset_arch(&asset.name), host_arch);
+    if arch <= 0 {
+        return 0;
+    }
+    arch + installer_kind_score(&asset.kind) + if asset.preferred { 1 } else { 0 }
+}
+
+/// Elige el instalador de Windows más compatible con el sistema: primero la
+/// arquitectura (x64/ARM64/x86 o neutral), después el tipo (NSIS > MSI > MSIX
+/// > portable). Devuelve `None` si no hay ningún instalador compatible.
+pub fn pick_windows_asset<'a>(assets: &'a [AssetInfo], host_arch: &str) -> Option<&'a AssetInfo> {
+    let mut best: Option<(i32, &AssetInfo)> = None;
+    for asset in assets.iter().filter(|a| a.platform == "windows" && a.installable) {
+        let score = windows_asset_score(asset, host_arch);
+        if score <= 0 {
+            continue;
+        }
+        if best.map(|(s, _)| score > s).unwrap_or(true) {
+            best = Some((score, asset));
+        }
+    }
+    best.map(|(_, asset)| asset)
+}
+
+/// Ordena los activos y marca los preferidos (mejor instalador de Windows
+/// compatible con este equipo y mejor APK).
 pub fn sort_and_mark_assets(assets: &mut [AssetInfo]) {
     assets.sort_by(|a, b| {
         (
@@ -260,12 +365,11 @@ pub fn sort_and_mark_assets(assets: &mut [AssetInfo]) {
     for a in assets.iter_mut() {
         a.preferred = false;
     }
-    let mut win_marked = false;
+    let best_win_id = pick_windows_asset(assets, host_arch()).map(|a| a.id);
     let mut apk_marked = false;
     for a in assets.iter_mut() {
-        if a.platform == "windows" && a.installable && !win_marked {
+        if a.platform == "windows" && a.installable && Some(a.id) == best_win_id {
             a.preferred = true;
-            win_marked = true;
         }
         if a.platform == "android" && a.kind == "apk" && !apk_marked {
             a.preferred = true;
@@ -491,6 +595,56 @@ mod tests {
             preferred: false,
             download_count: 0,
         }
+    }
+
+    #[test]
+    fn asset_arch_detects_real_names() {
+        assert_eq!(asset_arch("MoHov_1.1.8_x64-setup.exe"), "x64");
+        assert_eq!(asset_arch("Crimson.Hov_0.99.2_x64_en-US.msi"), "x64");
+        assert_eq!(asset_arch("AudioH-x86_64.AppImage"), "x64");
+        assert_eq!(asset_arch("App_2.0.0_arm64-setup.exe"), "arm64");
+        assert_eq!(asset_arch("App_2.0.0_aarch64.msi"), "arm64");
+        assert_eq!(asset_arch("App_2.0.0_armv7.exe"), "arm32");
+        assert_eq!(asset_arch("App_2.0.0_win32.exe"), "x86");
+        assert_eq!(asset_arch("App_2.0.0_x86-setup.exe"), "x86");
+        assert_eq!(asset_arch("AudioH-setup.exe"), "neutral");
+        assert_eq!(asset_arch("DeskPH-v1.0.0-windows.zip"), "neutral");
+    }
+
+    #[test]
+    fn picks_most_compatible_windows_installer_per_architecture() {
+        let mut assets = vec![
+            asset(1, "App_2.0.0_arm64-setup.exe"),
+            asset(2, "App_2.0.0_x64-setup.exe"),
+            asset(3, "App_2.0.0_x64_en-US.msi"),
+            asset(4, "App_2.0.0_portable.zip"),
+        ];
+        sort_and_mark_assets(&mut assets);
+        assert_eq!(pick_windows_asset(&assets, "x64").map(|a| a.id), Some(2));
+        assert_eq!(pick_windows_asset(&assets, "arm64").map(|a| a.id), Some(1));
+        // En x86 el x64 no es compatible; gana el ZIP neutral.
+        assert_eq!(pick_windows_asset(&assets, "x86").map(|a| a.id), Some(4));
+        // La marca preferred del catálogo coincide con la arquitectura del host.
+        let preferred_id = assets.iter().find(|a| a.preferred).map(|a| a.id);
+        let expected_id = pick_windows_asset(&assets, host_arch()).map(|a| a.id);
+        assert_eq!(preferred_id, expected_id);
+
+        // Si el x64 es MSI y el ARM64 es EXE, en x64 gana el MSI compatible.
+        let mixed = vec![
+            asset(10, "App_2.0.0_arm64-setup.exe"),
+            asset(11, "App_2.0.0_x64_en-US.msi"),
+        ];
+        assert_eq!(pick_windows_asset(&mixed, "x64").map(|a| a.id), Some(11));
+        // Si solo hay instaladores incompatibles no se elige ninguno.
+        let arm_only = vec![asset(20, "App_2.0.0_arm64-setup.exe")];
+        assert!(pick_windows_asset(&arm_only, "x64").is_none());
+        // El .exe neutral (AudioH-setup.exe) es compatible con x64 y arm64.
+        let neutral = vec![
+            asset(30, "AudioH-setup.exe"),
+            asset(31, "AudioH-windows-x64.zip"),
+        ];
+        assert_eq!(pick_windows_asset(&neutral, "x64").map(|a| a.id), Some(30));
+        assert_eq!(pick_windows_asset(&neutral, "arm64").map(|a| a.id), Some(30));
     }
 
     #[test]
